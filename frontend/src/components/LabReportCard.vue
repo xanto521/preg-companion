@@ -4,7 +4,7 @@ import { api } from '../api/recorder'
 import { showTip } from '../tips'
 import ConfirmTip from './ConfirmTip.vue'
 import {
-  historyDelta, reportPayload, resultValue, shortDate, sparkline, timestampLabel, trimNumber,
+  historyDelta, parseResultInput, reportPayload, resultValue, shortDate, sparkline, timestampLabel, trimNumber,
 } from './lab'
 
 const props = defineProps({
@@ -78,16 +78,9 @@ function startEdit() {
     viewer_note: detail.value.viewer_note || '',
     results: detail.value.results.map(result => ({
       ...result,
-      input: result.value_num != null ? String(result.value_num) : result.value_text || '',
+      input: result.value_text || (result.value_num != null ? String(result.value_num) : ''),
     })),
   }
-}
-
-function parseInput(text) {
-  const value = (text ?? '').trim()
-  if (!value) return { value_num: null, value_text: null }
-  if (/^-?\d+(\.\d+)?$/.test(value)) return { value_num: Number(value), value_text: null }
-  return { value_num: null, value_text: value }
 }
 
 function nullable(text) {
@@ -112,7 +105,7 @@ async function save() {
       short_name: item.short_name,
       unit: item.unit,
       ranges: item.ranges,
-      ...parseInput(item.input),
+      ...parseResultInput(item.input),
     }))
     payload.version = detail.value.version
     detail.value = await api(`/lab-reports/${detail.value.id}`, { method: 'PUT', data: payload })
@@ -229,7 +222,7 @@ watch(() => props.report.version, async () => {
             </div>
             <div class="field-row">
               <label class="field"><span>科室</span><input v-model="form.department" maxlength="100"></label>
-              <label class="field"><span>小结</span><input v-model="form.summary" maxlength="4000"></label>
+              <label class="field"><span>备注</span><input v-model="form.summary" maxlength="4000"></label>
             </div>
             <fieldset class="lab-edit-results">
               <legend>检验结果</legend>
@@ -314,7 +307,7 @@ watch(() => props.report.version, async () => {
             <div v-if="detail.hospital_second && detail.hospital_second !== detail.hospital">
               <dt>报告单位</dt><dd>{{ detail.hospital_second }}</dd>
             </div>
-            <div v-if="detail.summary"><dt>小结</dt><dd>{{ detail.summary }}</dd></div>
+            <div v-if="detail.summary"><dt>备注</dt><dd>{{ detail.summary }}</dd></div>
           </dl>
 
           <p class="lab-disclaimer">参考范围按报告原文与孕周匹配，只作记录，不代替医生判断。</p>

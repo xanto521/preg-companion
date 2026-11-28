@@ -13,8 +13,8 @@ from app.db.connection import create_sqlite_engine
 from app.db.models import Attachment, Base, LabReport, LabResult, Pregnancy
 from app.domain.gestation import gestational_days
 from app.domain.lab_reports import (
-    FLAG_HIGH, FLAG_LOW, FLAG_NORMAL, evaluate, normalize_ranges, parse_bounds,
-    parse_payload, pick_range, resolve_item,
+    CATALOG_BY_CODE, FLAG_HIGH, FLAG_LOW, FLAG_NORMAL, evaluate, normalize_ranges,
+    parse_bounds, parse_payload, pick_range, resolve_item,
 )
 
 SAMPLE = {
@@ -52,6 +52,7 @@ SAMPLE = {
 
 HCG_RANGES = {"nonPregnant": "<5.0", "pregnancy": {"week1-10": "202-231000", "week11-15": "22536-234990"}}
 PROGESTERONE_RANGES = {"pregnancy": {"earlyPregnancy": "8.90-468.41", "midPregnancy": "71.55-303.05"}}
+CBC_FIXTURE = Path(__file__).parent / "fixtures" / "lab_report_cbc.json"
 
 
 class ParsePayloadTest(TestCase):
@@ -73,6 +74,9 @@ class ParsePayloadTest(TestCase):
         self.assertEqual(parse_bounds("≤5.0"), (None, 5.0))
         self.assertEqual(parse_bounds(">100"), (100.0, None))
         self.assertEqual(parse_bounds("0-0.64"), (0.0, 0.64))
+        self.assertEqual(parse_bounds("3.5--9.5"), (3.5, 9.5))
+        self.assertEqual(parse_bounds("0--1"), (0.0, 1.0))
+        self.assertEqual(parse_bounds("0.16--0.38"), (0.16, 0.38))
         self.assertEqual(parse_bounds("22536～234990"), (22536.0, 234990.0))
         self.assertEqual(parse_bounds("50.56-3.82"), (3.82, 50.56))
         self.assertEqual(parse_bounds("阴性"), (None, None))
@@ -118,6 +122,40 @@ class ParsePayloadTest(TestCase):
     def test_payload_without_results_is_rejected(self):
         with self.assertRaises(ValueError):
             parse_payload({"report": {}, "testResults": []})
+
+    def test_flat_string_range_is_accepted(self):
+        ranges = normalize_ranges("3.5--9.5")
+        self.assertEqual(len(ranges), 1)
+        self.assertEqual((ranges[0].low, ranges[0].high), (3.5, 9.5))
+        self.assertEqual(ranges[0].label, "")
+
+
+class CbcPayloadTest(TestCase):
+    def setUp(self):
+        self.parsed = parse_payload(json.loads(CBC_FIXTURE.read_text(encoding="utf-8")))
+
+    def test_every_item_gets_its_reported_range(self):
+        self.assertEqual(len(self.parsed.results), 25)
+        self.assertEqual(self.parsed.warnings, [])
+        self.assertEqual(self.parsed.report_type, "血常规, CRP")
+        self.assertEqual(self.parsed.summary, "此结果已复查")
+        self.assertEqual(self.parsed.doctor, "侯美芹")
+        self.assertEqual(self.parsed.sampling_at.isoformat(), "2026-11-15T10:11:52")
+        for result in self.parsed.results:
+            self.assertEqual(len(result.ranges), 1, result.name)
+            self.assertIsNotNone(result.ranges[0].low, result.name)
+            self.assertIsNotNone(result.ranges[0].high, result.name)
+            self.assertIn(result.item_code, CATALOG_BY_CODE, result.name)
+
+    def test_flags_follow_the_reported_range(self):
+        by_code = {result.item_code: result for result in self.parsed.results}
+        monocyte = by_code["monocyte_count"]
+        self.assertEqual(evaluate(monocyte.value_num, pick_range(monocyte.ranges, 40)), FLAG_HIGH)
+        crp = by_code["crp"]
+        self.assertEqual((crp.value_num, crp.value_text), (0.8, "<0.80"))
+        self.assertEqual(evaluate(crp.value_num, pick_range(crp.ranges, 40)), FLAG_NORMAL)
+        self.assertEqual(by_code["hematocrit"].item_name, "红细胞压积")
+        self.assertEqual(by_code["wbc"].value_num, 6.66)
 
 
 class LabReportQueryTest(TestCase):

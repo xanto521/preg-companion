@@ -221,6 +221,7 @@ class ReportDraft(BaseModel):
     reported_at: datetime | None
     tester: str | None
     reviewer: str | None
+    summary: str | None
     results: list[ResultOut]
     warnings: list[str]
     duplicate_id: int | None
@@ -281,7 +282,7 @@ def build_result(
         matched_index=next((index for index, item in enumerate(ranges) if item is matched), None),
         flag=flag, flag_label=FLAG_LABELS[flag],
         reference=range_text(matched) if matched else "—",
-        reference_label=matched.label if matched else None,
+        reference_label=(matched.label or None) if matched else None,
         history=history or [],
     )
 
@@ -442,7 +443,7 @@ def preview_report(payload: PreviewRequest, db: Database) -> ReportDraft:
         medical_record_no=parsed.medical_record_no, diagnosis=parsed.diagnosis,
         sample_id=parsed.sample_id, sample_type=parsed.sample_type, sampling_at=parsed.sampling_at,
         received_at=parsed.received_at, reported_at=parsed.reported_at,
-        tester=parsed.tester, reviewer=parsed.reviewer,
+        tester=parsed.tester, reviewer=parsed.reviewer, summary=parsed.summary,
         results=results, warnings=warnings, duplicate_id=duplicate_id,
     )
 

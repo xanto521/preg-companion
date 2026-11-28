@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { useDropZone, useEventListener, useFileDialog } from '@vueuse/core'
 import { api } from '../api/recorder'
 import { showTip } from '../tips'
-import { evaluateLocally, flagLabels } from './lab'
+import { evaluateLocally, flagLabels, parseResultInput } from './lab'
 
 const props = defineProps({ snapshot: { type: Object, required: true } })
 const emit = defineEmits(['saved', 'cancel', 'failed'])
@@ -21,6 +21,15 @@ const zone = ref(null)
 const MAX_PHOTO_BYTES = 20 * 1024 * 1024
 
 const ready = computed(() => Boolean(draft.value && draft.value.results.length))
+const showAllResults = ref(false)
+const previewResults = computed(() => {
+  if (!draft.value) return []
+  return showAllResults.value ? draft.value.results : draft.value.results.slice(0, 6)
+})
+const flaggedCount = computed(() => {
+  if (!draft.value) return 0
+  return draft.value.results.filter(result => ['high', 'low'].includes(flagOf(result))).length
+})
 
 const { open: openPhotoPicker, onChange: onPhotoPicked } = useFileDialog({
   accept: 'image/jpeg,image/png,image/webp',
@@ -55,20 +64,13 @@ useEventListener(window, 'paste', event => {
   if (acceptPhoto(file)) showTip('已粘贴检查单照片。')
 })
 
-function parseInput(text) {
-  const value = (text ?? '').trim()
-  if (!value) return { value_num: null, value_text: null }
-  if (/^-?\d+(\.\d+)?$/.test(value)) return { value_num: Number(value), value_text: null }
-  return { value_num: null, value_text: value }
-}
-
 function nullable(text) {
   const value = (text ?? '').trim()
   return value || null
 }
 
 function flagOf(result) {
-  return evaluateLocally(parseInput(result.input).value_num, result.ranges[result.matched_index] || null)
+  return evaluateLocally(parseResultInput(result.input).value_num, result.ranges[result.matched_index] || null)
 }
 
 function pastedFile(file) {
@@ -132,12 +134,14 @@ async function parse() {
       doctor: data.doctor || '',
       department: data.department || '',
       sample_id: data.sample_id || '',
+      summary: data.summary || '',
       results: data.results.map(result => ({
         ...result,
-        input: result.value_num != null ? String(result.value_num) : result.value_text || '',
+        input: result.value_text || (result.value_num != null ? String(result.value_num) : ''),
       })),
     }
     viewerVisible.value = true
+    showAllResults.value = false
   } catch (problem) {
     if (problem.status === 401) emit('failed', problem)
     else error.value = problem.message
@@ -183,12 +187,13 @@ async function save() {
       viewer_visible: viewerVisible.value,
       viewer_note: null,
       raw: rawPayload.value,
+      summary: nullable(draft.value.summary),
       results: draft.value.results.map(result => ({
         name: result.name,
         short_name: result.short_name,
         unit: nullable(result.unit),
         ranges: result.ranges,
-        ...parseInput(result.input),
+        ...parseResultInput(result.input),
       })),
     }
     const report = await api('/lab-reports', { method: 'POST', data: payload })
@@ -275,6 +280,9 @@ onBeforeUnmount(clearImage)
           <i aria-hidden="true"></i>{{ draft.warnings.length ? '请核对' : '已识别' }}
         </span>
       </div>
+      <p class="settings-help">
+        共 {{ draft.results.length }} 项{{ flaggedCount ? `，其中 ${flaggedCount} 项超出参考范围` : '，全部在参考范围内' }}
+      </p>
       <div class="field-row">
         <label class="field"><span>报告日期</span><input v-model="draft.report_date" type="date" required></label>
         <label class="field"><span>医院</span><input v-model="draft.hospital" maxlength="150"></label>
@@ -289,7 +297,7 @@ onBeforeUnmount(clearImage)
       </div>
 
       <div v-if="draft.results.length" class="lab-preview-results">
-        <div v-for="(result, index) in draft.results" :key="index" class="lab-preview-result">
+        <div v-for="(result, index) in previewResults" :key="index" class="lab-preview-result">
           <div class="lab-result-head">
             <span class="lab-result-name">
               {{ result.item_name }}
@@ -309,6 +317,11 @@ onBeforeUnmount(clearImage)
         </div>
       </div>
 
+      <button v-if="draft.results.length > 6" class="button-text lab-preview-toggle" type="button"
+        :aria-expanded="showAllResults" @click="showAllResults = !showAllResults">
+        {{ showAllResults ? '收起结果' : `展开全部 ${draft.results.length} 项` }}
+      </button>
+      <p v-if="draft.summary" class="lab-report-remark">报告备注：{{ draft.summary }}</p>
       <p v-for="warning in draft.warnings" :key="warning" class="lab-warning">{{ warning }}</p>
       <label class="check-field"><input v-model="viewerVisible" type="checkbox">允许家人看到这次检查</label>
       <p class="lab-edit-note">家人只会看到检查日期和之后补充的说明，看不到具体数值。</p>

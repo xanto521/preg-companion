@@ -10,8 +10,19 @@ export function trimNumber(value) {
 }
 
 export function resultValue(result) {
+  if (result.value_text) return result.value_text
   if (result.value_num != null) return trimNumber(result.value_num)
-  return result.value_text || '—'
+  return '—'
+}
+
+/** 数值、比较符（<0.80）和纯文字结果都转成提交给接口的字段。 */
+export function parseResultInput(text) {
+  const value = (text ?? '').trim()
+  if (!value) return { value_num: null, value_text: null }
+  const comparator = value.match(/^([<>≤≥])\s*(-?\d+(?:\.\d+)?)$/)
+  if (comparator) return { value_num: Number(comparator[2]), value_text: value }
+  if (/^-?\d+(\.\d+)?$/.test(value)) return { value_num: Number(value), value_text: null }
+  return { value_num: null, value_text: value }
 }
 
 export function shortDate(day) {

@@ -651,6 +651,18 @@
 .lab-preview-result .unit-input { display: block; }
 .lab-preview-result .unit-input input { inline-size: 100%; }
 
+.lab-preview-toggle { justify-self: start; color: var(--color-primary); }
+
+.lab-report-remark {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
 .lab-warning {
   margin: 0;
   padding: 0.5rem 0.75rem;

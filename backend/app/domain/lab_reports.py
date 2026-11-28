@@ -42,7 +42,26 @@ CATALOG: tuple[CatalogItem, ...] = (
     CatalogItem("rbc", "红细胞计数", "血常规", "10^12/L"),
     CatalogItem("wbc", "白细胞计数", "血常规", "10^9/L"),
     CatalogItem("platelet", "血小板计数", "血常规", "10^9/L"),
+    CatalogItem("hematocrit", "红细胞压积", "血常规", "%"),
+    CatalogItem("mcv", "平均红细胞体积", "血常规", "fL"),
+    CatalogItem("mch", "平均血红蛋白量", "血常规", "pg"),
+    CatalogItem("mchc", "平均血红蛋白浓度", "血常规", "g/L"),
+    CatalogItem("rdw", "红细胞分布宽度", "血常规", "%"),
+    CatalogItem("rdw_cv", "RDW-CV", "血常规", "%"),
+    CatalogItem("pdw", "血小板分布宽度", "血常规", "fL"),
+    CatalogItem("mpv", "平均血小板体积", "血常规", "fL"),
+    CatalogItem("pct", "血小板压积", "血常规"),
+    CatalogItem("p_lcr", "大型血小板比率", "血常规", "%"),
     CatalogItem("neutrophil", "中性粒细胞百分比", "血常规", "%"),
+    CatalogItem("lymphocyte_ratio", "淋巴细胞百分比", "血常规", "%"),
+    CatalogItem("monocyte_ratio", "单核细胞百分比", "血常规", "%"),
+    CatalogItem("eosinophil_ratio", "嗜酸性粒细胞百分比", "血常规", "%"),
+    CatalogItem("basophil_ratio", "嗜碱性粒细胞百分比", "血常规", "%"),
+    CatalogItem("neutrophil_count", "中性粒细胞数", "血常规", "10^9/L"),
+    CatalogItem("lymphocyte_count", "淋巴细胞数", "血常规", "10^9/L"),
+    CatalogItem("monocyte_count", "单核细胞数", "血常规", "10^9/L"),
+    CatalogItem("eosinophil_count", "嗜酸性粒细胞数", "血常规", "10^9/L"),
+    CatalogItem("basophil_count", "嗜碱性粒细胞数", "血常规", "10^9/L"),
     CatalogItem("glucose", "葡萄糖", "生化", "mmol/L"),
     CatalogItem("hba1c", "糖化血红蛋白", "生化", "%"),
     CatalogItem("alt", "丙氨酸氨基转移酶", "生化", "U/L"),
@@ -77,7 +96,27 @@ ALIASES: dict[str, str] = {
     "rbc": "rbc", "红细胞计数": "rbc", "红细胞": "rbc",
     "wbc": "wbc", "白细胞计数": "wbc", "白细胞": "wbc",
     "plt": "platelet", "血小板计数": "platelet", "血小板": "platelet",
+    "hct": "hematocrit", "红细胞压积": "hematocrit", "红细胞比容": "hematocrit",
+    "mcv": "mcv", "红细胞平均体积": "mcv", "平均红细胞体积": "mcv",
+    "mch": "mch", "平均血红蛋白量": "mch",
+    "mchc": "mchc", "平均血红蛋白浓度": "mchc",
+    "rdw": "rdw", "红细胞分布宽度": "rdw",
+    "rdw-cv": "rdw_cv",
+    "pdw": "pdw", "血小板分布宽度": "pdw",
+    "mpv": "mpv", "平均血小板体积": "mpv",
+    "pct": "pct", "血小板压积": "pct",
+    "p-lcr": "p_lcr", "大型血小板比率": "p_lcr", "大血小板比率": "p_lcr",
     "neut%": "neutrophil", "neut": "neutrophil", "中性粒细胞百分比": "neutrophil",
+    "中性粒细胞比率": "neutrophil",
+    "淋巴细胞百分比": "lymphocyte_ratio", "淋巴细胞比率": "lymphocyte_ratio",
+    "单核细胞百分比": "monocyte_ratio", "单核细胞比率": "monocyte_ratio",
+    "嗜酸性粒细胞百分比": "eosinophil_ratio", "嗜酸性粒细胞比率": "eosinophil_ratio",
+    "嗜碱性粒细胞百分比": "basophil_ratio", "嗜碱性粒细胞比率": "basophil_ratio",
+    "中性粒细胞数": "neutrophil_count", "中性粒细胞计数": "neutrophil_count",
+    "淋巴细胞数": "lymphocyte_count", "淋巴细胞计数": "lymphocyte_count",
+    "单核细胞数": "monocyte_count", "单核细胞计数": "monocyte_count",
+    "嗜酸性粒细胞数": "eosinophil_count", "嗜酸性粒细胞": "eosinophil_count",
+    "嗜碱性粒细胞数": "basophil_count", "嗜碱性粒细胞": "basophil_count",
     "glu": "glucose", "葡萄糖": "glucose", "血糖": "glucose", "空腹血糖": "glucose",
     "hba1c": "hba1c", "糖化血红蛋白": "hba1c",
     "alt": "alt", "丙氨酸氨基转移酶": "alt", "谷丙转氨酶": "alt",
@@ -86,7 +125,7 @@ ALIASES: dict[str, str] = {
     "cr": "creatinine", "crea": "creatinine", "肌酐": "creatinine",
     "urea": "urea", "尿素": "urea", "尿素氮": "urea",
     "ua": "uric_acid", "尿酸": "uric_acid",
-    "crp": "crp", "c反应蛋白": "crp",
+    "crp": "crp", "c反应蛋白": "crp", "c-反应蛋白": "crp",
     "25-oh-vd": "vitamin_d", "25羟维生素d": "vitamin_d", "维生素d": "vitamin_d",
     "ferritin": "ferritin", "铁蛋白": "ferritin",
     "尿蛋白": "urine_protein", "尿糖": "urine_glucose", "尿酮体": "urine_ketone",
@@ -166,6 +205,7 @@ class ParsedReport:
     sample_type: str | None
     tester: str | None
     reviewer: str | None
+    summary: str | None
     results: list[ParsedResult]
     warnings: list[str] = field(default_factory=list)
 
@@ -199,9 +239,11 @@ def parse_bounds(text: str | None) -> tuple[float | None, float | None]:
     if not text:
         return None, None
     value = unicodedata.normalize("NFKC", str(text))
-    for source, target in (("～", "-"), ("~", "-"), ("—", "-"), ("－", "-"), ("至", "-")):
-        value = value.replace(source, target)
+    for source in ("～", "~", "—", "–", "−", "－", "至"):
+        value = value.replace(source, "-")
     value = re.sub(r"\s+", "", value)
+    # 检验单常把区间写成 3.5--9.5，折叠成单个连字符再解析。
+    value = re.sub(r"(?<=\d)-{2,}(?=-?\d)", "-", value)
     limit = LIMIT_PATTERN.match(value)
     if limit:
         number = float(limit.group(2))
@@ -216,6 +258,8 @@ def parse_bounds(text: str | None) -> tuple[float | None, float | None]:
 def _range_from_key(path: list[str]) -> tuple[str, str, int | None, int | None]:
     """把 referenceRanges 里的键翻译成中文标签与孕周区间。"""
     key = normalize_key(path[-1])
+    if key in {"referencerange", "参考范围", "参考值", "参考区间"}:
+        return "", "other", None, None
     week = WEEK_PATTERN.match(key)
     if week:
         start, end = int(week.group(1)), int(week.group(2))
@@ -233,6 +277,12 @@ def _range_from_key(path: list[str]) -> tuple[str, str, int | None, int | None]:
 
 def normalize_ranges(raw: Any) -> list[RefRange]:
     """接受报告原始嵌套结构，也接受已经归一化过的条目列表。"""
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return []
+        low, high = parse_bounds(text)
+        return [RefRange("", "other", text, low, high)]
     ranges: list[RefRange] = []
 
     def visit(node: Any, path: list[str]) -> None:
@@ -244,7 +294,7 @@ def normalize_ranges(raw: Any) -> list[RefRange]:
             for value in node:
                 if isinstance(value, dict) and "text" in value:
                     ranges.append(RefRange(
-                        label=str(value.get("label") or "参考范围"),
+                        label=str(value.get("label") or ""),
                         group=str(value.get("group") or "other"),
                         text=str(value.get("text") or ""),
                         low=_float_or_none(value.get("low")),
@@ -357,6 +407,9 @@ def parse_value(raw: Any) -> tuple[float | None, str | None]:
     if not text:
         return None, None
     numeric = text.replace(",", "")
+    comparator = re.fullmatch(r"([<>≤≥])(-?\d+(?:\.\d+)?)", numeric)
+    if comparator:
+        return float(comparator.group(2)), text
     try:
         return float(numeric), None
     except ValueError:
@@ -399,7 +452,11 @@ def parse_payload(payload: dict[str, Any]) -> ParsedReport:
         short_name = _text(entry.get("shortName") or entry.get("short_name") or entry.get("abbr"))
         value_num, value_text = parse_value(entry.get("result", entry.get("value")))
         item_code, item_name, category = resolve_item(name, short_name)
-        ranges = normalize_ranges(entry.get("referenceRanges") or entry.get("reference_ranges") or entry.get("ranges"))
+        ranges = normalize_ranges(
+            entry.get("referenceRanges") or entry.get("reference_ranges")
+            or entry.get("referenceRange") or entry.get("reference_range")
+            or entry.get("ranges")
+        )
         if not ranges:
             warnings.append(f"「{item_name}」没有参考范围，只记录数值。")
         results.append(ParsedResult(
@@ -423,7 +480,10 @@ def parse_payload(payload: dict[str, Any]) -> ParsedReport:
     return ParsedReport(
         hospital=hospital,
         hospital_second=hospital_second,
-        report_type=_text(report.get("reportType") or report.get("type")),
+        report_type=_text(
+            report.get("testType") or report.get("reportType")
+            or report.get("reportTitle") or report.get("type")
+        ),
         report_date=report_date,
         sampling_at=sampling_at,
         received_at=parse_local_datetime(process.get("receiveTime")),
@@ -438,6 +498,7 @@ def parse_payload(payload: dict[str, Any]) -> ParsedReport:
         sample_type=_text(specimen.get("type")),
         tester=_text(process.get("tester")),
         reviewer=_text(process.get("reviewer")),
+        summary=_text(payload.get("remarks") or report.get("remarks") or specimen.get("remark")),
         results=results,
         warnings=warnings,
     )

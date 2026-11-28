@@ -54,6 +54,7 @@ HCG_RANGES = {"nonPregnant": "<5.0", "pregnancy": {"week1-10": "202-231000", "we
 PROGESTERONE_RANGES = {"pregnancy": {"earlyPregnancy": "8.90-468.41", "midPregnancy": "71.55-303.05"}}
 CBC_FIXTURE = Path(__file__).parent / "fixtures" / "lab_report_cbc.json"
 LABELLED_FIXTURE = Path(__file__).parent / "fixtures" / "lab_report_labelled_ranges.json"
+THYROID_FIXTURE = Path(__file__).parent / "fixtures" / "lab_report_thyroid.json"
 
 
 class ParsePayloadTest(TestCase):
@@ -137,6 +138,11 @@ class ParsePayloadTest(TestCase):
         self.assertEqual((ranges[1].low, ranges[1].high), (0.0, 0.64))
         self.assertEqual(ranges[2].group, "female")
 
+    def test_semicolon_separated_ranges(self):
+        ranges = normalize_ranges("正常人群: 0.27--4.20; 妊娠早期: 0.05--5.17;")
+        self.assertEqual([item.label for item in ranges], ["孕早期", "正常人群"])
+        self.assertEqual(pick_range(ranges, 33).label, "孕早期")
+
 
 class LabelledRangePayloadTest(TestCase):
     def setUp(self):
@@ -169,6 +175,34 @@ class LabelledRangePayloadTest(TestCase):
         estradiol = by_code["estradiol"]
         self.assertEqual(pick_range(estradiol.ranges, 33).label, "卵泡期")
         self.assertEqual(evaluate(estradiol.value_num, pick_range(estradiol.ranges, 33)), FLAG_NORMAL)
+
+
+class ThyroidPayloadTest(TestCase):
+    def setUp(self):
+        self.parsed = parse_payload(json.loads(THYROID_FIXTURE.read_text(encoding="utf-8")))
+
+    def test_semicolon_panel_is_parsed(self):
+        self.assertEqual(self.parsed.warnings, [])
+        self.assertEqual(self.parsed.report_type, "检验报告单")
+        by_code = {result.item_code: result for result in self.parsed.results}
+        self.assertEqual(set(by_code), {"tsh", "tpoab", "tgab", "trab"})
+        tsh = by_code["tsh"]
+        self.assertEqual(
+            [item.label for item in tsh.ranges],
+            ["孕早期", "孕中期", "孕晚期", "正常人群"],
+        )
+        matched = pick_range(tsh.ranges, 33)
+        self.assertEqual((matched.label, matched.ga_from, matched.ga_to), ("孕早期", 0, 97))
+        self.assertEqual(evaluate(tsh.value_num, matched), FLAG_NORMAL)
+
+    def test_antibody_flags(self):
+        by_code = {result.item_code: result for result in self.parsed.results}
+        for code in ("tpoab", "tgab"):
+            result = by_code[code]
+            self.assertEqual(evaluate(result.value_num, pick_range(result.ranges, 33)), FLAG_HIGH)
+        trab = by_code["trab"]
+        self.assertEqual((trab.value_num, trab.value_text), (0.25, "<0.25"))
+        self.assertEqual(evaluate(trab.value_num, pick_range(trab.ranges, 33)), FLAG_NORMAL)
 
 
 class CbcPayloadTest(TestCase):
@@ -338,6 +372,12 @@ class LabReportQueryTest(TestCase):
         self.add_report(date(2026, 11, 13), sample_id="15",
                         results=[("△β绒毛膜促性腺激素", "HCG", 353.06, "mIU/ml", HCG_RANGES)])
         self.assertEqual(find_duplicate(self.db, self.pregnancy.id, date(2026, 11, 13), "任意医院", "15"), 1)
+        self.assertEqual(
+            find_duplicate(self.db, self.pregnancy.id, date(2026, 11, 13), "任意医院", "15", {"hcg"}), 1,
+        )
+        self.assertIsNone(
+            find_duplicate(self.db, self.pregnancy.id, date(2026, 11, 13), "任意医院", "15", {"tsh", "tgab"}),
+        )
         self.assertIsNone(find_duplicate(self.db, self.pregnancy.id, date(2026, 11, 14), "上海市第八人民医院", "15"))
         self.assertEqual(
             find_duplicate(self.db, self.pregnancy.id, date(2026, 11, 13), "上海市第八人民医院", None), 1,

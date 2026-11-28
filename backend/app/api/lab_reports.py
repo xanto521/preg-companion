@@ -394,7 +394,10 @@ def apply_payload(report: LabReport, payload: ReportInput, db: Database, pregnan
     db.flush()
 
 
-def find_duplicate(db: Database, pregnancy_id: int, report_date: date, hospital: str | None, sample_id: str | None) -> int | None:
+def find_duplicate(
+    db: Database, pregnancy_id: int, report_date: date, hospital: str | None,
+    sample_id: str | None, item_codes: set[str] | None = None,
+) -> int | None:
     query = select(LabReport.id).where(
         LabReport.pregnancy_id == pregnancy_id, LabReport.deleted_at.is_(None),
         LabReport.report_date == report_date,
@@ -403,7 +406,17 @@ def find_duplicate(db: Database, pregnancy_id: int, report_date: date, hospital:
         query = query.where(LabReport.sample_id == sample_id)
     else:
         query = query.where(func.coalesce(LabReport.hospital, "") == (hospital or ""))
-    return db.scalar(query.order_by(LabReport.id).limit(1))
+    candidates = list(db.scalars(query.order_by(LabReport.id).limit(5)))
+    if not item_codes:
+        return candidates[0] if candidates else None
+    # 同一次采血可能拆成多张单子（激素、甲功…），项目有重叠才算重复。
+    for candidate in candidates:
+        existing = set(db.scalars(
+            select(LabResult.item_code).where(LabResult.report_id == candidate)
+        ))
+        if existing & item_codes:
+            return candidate
+    return None
 
 
 def assert_version(report: LabReport, version: int) -> None:
@@ -432,7 +445,10 @@ def preview_report(payload: PreviewRequest, db: Database) -> ReportDraft:
     warnings = list(parsed.warnings)
     duplicate_id = None
     if pregnancy and report_date:
-        duplicate_id = find_duplicate(db, pregnancy.id, report_date, parsed.hospital, parsed.sample_id)
+        duplicate_id = find_duplicate(
+            db, pregnancy.id, report_date, parsed.hospital, parsed.sample_id,
+            {item.item_code for item in parsed.results},
+        )
         if duplicate_id:
             warnings.append("同一天已有相同的报告，保存后会多出一条记录。")
     results = [_preview_result(item, ga_days) for item in parsed.results]

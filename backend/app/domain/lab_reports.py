@@ -38,6 +38,8 @@ CATALOG: tuple[CatalogItem, ...] = (
     CatalogItem("ft4", "游离甲状腺素", "甲状腺", "pmol/L"),
     CatalogItem("ft3", "游离三碘甲状腺原氨酸", "甲状腺", "pmol/L"),
     CatalogItem("tpoab", "甲状腺过氧化物酶抗体", "甲状腺", "IU/ml"),
+    CatalogItem("tgab", "甲状腺球蛋白抗体", "甲状腺", "IU/ml"),
+    CatalogItem("trab", "促甲状腺素受体抗体", "甲状腺", "IU/L"),
     CatalogItem("hemoglobin", "血红蛋白", "血常规", "g/L"),
     CatalogItem("rbc", "红细胞计数", "血常规", "10^12/L"),
     CatalogItem("wbc", "白细胞计数", "血常规", "10^9/L"),
@@ -89,10 +91,12 @@ ALIASES: dict[str, str] = {
     "estradiol": "estradiol", "e2": "estradiol", "雌二醇": "estradiol",
     "prolactin": "prolactin", "prl": "prolactin", "泌乳素": "prolactin",
     "垂体泌乳素": "prolactin", "催乳素": "prolactin",
-    "tsh": "tsh", "促甲状腺激素": "tsh", "超敏促甲状腺激素": "tsh",
+    "tsh": "tsh", "促甲状腺激素": "tsh", "促甲状腺素": "tsh", "超敏促甲状腺激素": "tsh",
     "ft4": "ft4", "游离甲状腺素": "ft4", "游离t4": "ft4",
     "ft3": "ft3", "游离三碘甲状腺原氨酸": "ft3", "游离t3": "ft3",
     "tpoab": "tpoab", "抗甲状腺过氧化物酶抗体": "tpoab", "甲状腺过氧化物酶抗体": "tpoab",
+    "tgab": "tgab", "甲状腺球蛋白抗体": "tgab", "抗甲状腺球蛋白抗体": "tgab",
+    "trab": "trab", "促甲状腺素受体抗体": "trab", "促甲状腺激素受体抗体": "trab",
     "hgb": "hemoglobin", "hb": "hemoglobin", "血红蛋白": "hemoglobin",
     "rbc": "rbc", "红细胞计数": "rbc", "红细胞": "rbc",
     "wbc": "wbc", "白细胞计数": "wbc", "白细胞": "wbc",
@@ -144,6 +148,9 @@ PREGNANCY_STAGES: dict[str, tuple[str, int, int]] = {
     "孕早期": ("孕早期", 0, 97),
     "孕中期": ("孕中期", 98, 195),
     "孕晚期": ("孕晚期", 196, 294),
+    "妊娠早期": ("孕早期", 0, 97),
+    "妊娠中期": ("孕中期", 98, 195),
+    "妊娠晚期": ("孕晚期", 196, 294),
     "妊娠期": ("妊娠期", 0, 294),
 }
 
@@ -168,6 +175,9 @@ NON_PREGNANCY_LABELS = {
     "黄体期": "黄体期",
     "排卵期": "排卵期",
     "绝经后": "绝经后",
+    "正常人群": "正常人群",
+    "正常人": "正常人群",
+    "普通人群": "正常人群",
 }
 
 UNIT_ALIASES = {"miu/ml": "mIU/ml", "miu/l": "mIU/L", "iu/l": "IU/L", "u/l": "U/L"}
@@ -181,7 +191,7 @@ FEMALE_LABELS = {
 RANGE_PATTERN = re.compile(r"^(-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)$")
 LIMIT_PATTERN = re.compile(r"^([<>≤≥]=?)(-?\d+(?:\.\d+)?)$")
 WEEK_PATTERN = re.compile(r"^week(\d+)[-_](\d+)$")
-FLAT_SPLIT_PATTERN = re.compile(r"[|｜]")
+FLAT_SPLIT_PATTERN = re.compile(r"[|｜;；]")
 LABEL_VALUE_PATTERN = re.compile(r"^(.*?)[：:]\s*(.*)$")
 SPACED_VALUE_PATTERN = re.compile(r"^(.+?)\s+([<>≤≥]?-?\d.*)$")
 GLUED_VALUE_PATTERN = re.compile(r"^(.+?)([<>≤≥]-?\d+(?:\.\d+)?)$")

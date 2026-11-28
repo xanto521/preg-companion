@@ -12,7 +12,7 @@ const busy = ref(false)
 const error = ref('')
 watchError(error)
 const unavailable = ref(false)
-const titles = { checkup: '产检', daily: '每日记录', note: '备注' }
+const titles = { checkup: '产检', daily: '每日记录', note: '备注', lab: '检验报告' }
 const meals = { breakfast: '早餐', lunch: '午餐', dinner: '晚餐', snack: '加餐' }
 let generation = 0
 let access = null

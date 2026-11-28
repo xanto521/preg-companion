@@ -1,6 +1,6 @@
 from sqlalchemy import and_
 
-from app.db.models import Appointment, Checkup, DailyLog, Note
+from app.db.models import Appointment, Checkup, DailyLog, LabReport, Note
 
 
 def visible_checkup():
@@ -17,3 +17,7 @@ def visible_note():
 
 def visible_appointment():
     return and_(Appointment.viewer_visible.is_(True), Appointment.deleted_at.is_(None))
+
+
+def visible_lab_report():
+    return and_(LabReport.viewer_visible.is_(True), LabReport.deleted_at.is_(None))

@@ -1,6 +1,5 @@
 from datetime import UTC, date, datetime, time
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -8,17 +7,18 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, PositiveInt, model_validator
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from starlette.datastructures import UploadFile
 
-from app.api.attachment_requests import attachment_response, attachment_root, check_upload
+from app.api.attachment_requests import (
+    attachment_response, attachment_root, check_upload, store_attachment as store_owner_attachment,
+)
 from app.api.auth import require_recorder
 from app.db.connection import start_write
 from app.db.models import Attachment, Checkup, MetricDefinition, MetricValue, Pregnancy, utc_now
 from app.db.session import Database
 from app.domain.gestation import gestational_days
 from app.domain.pregnancy import current_pregnancy
-from app.storage.attachments import InvalidAttachment, publish_blob, safe_filename, stage_attachment
 
 router = APIRouter(tags=["checkups"], dependencies=[Depends(require_recorder)])
 AttachmentKind = Literal["report", "ultrasound", "other"]
@@ -230,32 +230,13 @@ def delete_checkup(checkup_id: int, version: PositiveInt, db: Database) -> None:
 def store_attachment(
     checkup_id: int, kind: AttachmentKind, upload: UploadFile, root: Path, db: Database,
 ) -> AttachmentDetails:
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=root) as staging:
-        temp_path = Path(staging) / "upload"
-        try:
-            mime, extension, size, digest = stage_attachment(upload.file, temp_path)
-        except InvalidAttachment as exc:
-            raise HTTPException(422, str(exc)) from exc
-
-        start_write(db)
-        checkup = find_checkup(db, checkup_id)
-        same = db.scalar(attachments_for(checkup.id).where(
-            Attachment.sha256 == digest, Attachment.kind == kind,
-        ).limit(1))
-        if same is not None and (root / same.storage_path).is_file():
-            return AttachmentDetails.model_validate(same)
-
-        storage_path = publish_blob(db, root, temp_path, digest, extension, same)
-        if same is None:
-            filename = safe_filename(upload.filename, extension)
-            same = Attachment(
-                owner_type="checkup", owner_id=checkup.id, kind=kind, filename=filename,
-                mime=mime, size_bytes=size, sha256=digest, storage_path=storage_path,
-            )
-            db.add(same)
-        db.commit()
-        return AttachmentDetails.model_validate(same)
+    start_write(db)
+    checkup = find_checkup(db, checkup_id)
+    attachment = store_owner_attachment(
+        db, root, owner_type="checkup", owner_id=checkup.id, kind=kind, upload=upload,
+    )
+    db.commit()
+    return AttachmentDetails.model_validate(attachment)
 
 
 @router.post("/checkups/{checkup_id}/attachments", status_code=201)

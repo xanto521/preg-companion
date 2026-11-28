@@ -1,10 +1,16 @@
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from starlette.datastructures import UploadFile
 
 from app.db.models import Attachment
-from app.storage.attachments import MAX_UPLOAD_BYTES
+from app.storage.attachments import (
+    MAX_UPLOAD_BYTES, InvalidAttachment, publish_blob, safe_filename, stage_attachment,
+)
 
 
 def check_upload(request: Request) -> None:
@@ -34,3 +40,38 @@ def attachment_response(request: Request, attachment: Attachment, *, inline: boo
         content_disposition_type="inline" if inline else "attachment",
         headers={"X-Content-Type-Options": "nosniff"},
     )
+
+
+def store_attachment(
+    db: Session, root: Path, *, owner_type: str, owner_id: int, kind: str, upload: UploadFile,
+) -> Attachment:
+    """把上传文件落到附件目录并登记；同一条记录里重复上传同一文件时复用。"""
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=root) as staging:
+        temp_path = Path(staging) / "upload"
+        try:
+            mime, extension, size, digest = stage_attachment(upload.file, temp_path)
+        except InvalidAttachment as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+        same = db.scalar(
+            select(Attachment)
+            .where(
+                Attachment.owner_type == owner_type, Attachment.owner_id == owner_id,
+                Attachment.sha256 == digest, Attachment.kind == kind,
+            )
+            .limit(1)
+        )
+        if same is not None and (root / same.storage_path).is_file():
+            return same
+
+        storage_path = publish_blob(db, root, temp_path, digest, extension, same)
+        if same is None:
+            same = Attachment(
+                owner_type=owner_type, owner_id=owner_id, kind=kind,
+                filename=safe_filename(upload.filename, extension),
+                mime=mime, size_bytes=size, sha256=digest, storage_path=storage_path,
+            )
+            db.add(same)
+        db.flush()
+        return same

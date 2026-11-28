@@ -79,6 +79,54 @@ class Checkup(SoftDeletedRecord, Base):
     viewer_note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
 
+class LabReport(SoftDeletedRecord, Base):
+    __tablename__ = "lab_report"
+    __table_args__ = (Index("ix_lab_report_date", "pregnancy_id", "report_date"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pregnancy_id: Mapped[int] = mapped_column(ForeignKey("pregnancy.id"))
+    report_date: Mapped[date]
+    report_type: Mapped[str | None] = mapped_column(Text)
+    hospital: Mapped[str | None] = mapped_column(Text)
+    hospital_second: Mapped[str | None] = mapped_column(Text)
+    department: Mapped[str | None] = mapped_column(Text)
+    doctor: Mapped[str | None] = mapped_column(Text)
+    patient_name: Mapped[str | None] = mapped_column(Text)
+    patient_type: Mapped[str | None] = mapped_column(Text)
+    medical_record_no: Mapped[str | None] = mapped_column(Text)
+    diagnosis: Mapped[str | None] = mapped_column(Text)
+    sample_id: Mapped[str | None] = mapped_column(Text)
+    sample_type: Mapped[str | None] = mapped_column(Text)
+    # 采样/报告时间按单据上的本地时钟保存，不做时区换算。
+    sampling_at: Mapped[datetime | None]
+    received_at: Mapped[datetime | None]
+    reported_at: Mapped[datetime | None]
+    tester: Mapped[str | None] = mapped_column(Text)
+    reviewer: Mapped[str | None] = mapped_column(Text)
+    ga_days: Mapped[int | None]
+    summary: Mapped[str | None] = mapped_column(Text)
+    viewer_visible: Mapped[bool] = mapped_column(server_default=true())
+    viewer_note: Mapped[str | None] = mapped_column(Text)
+    raw: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    created_at: Mapped[datetime] = mapped_column(default=utc_now)
+
+
+class LabResult(Base):
+    __tablename__ = "lab_result"
+    __table_args__ = (Index("ix_lab_result_item", "item_code"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    report_id: Mapped[int] = mapped_column(ForeignKey("lab_report.id"))
+    position: Mapped[int]
+    item_code: Mapped[str] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text)
+    short_name: Mapped[str | None] = mapped_column(Text)
+    value_num: Mapped[float | None]
+    value_text: Mapped[str | None] = mapped_column(Text)
+    unit: Mapped[str | None] = mapped_column(Text)
+    ranges: Mapped[list | None] = mapped_column(JSON(none_as_null=True))
+
+
 class Appointment(SoftDeletedRecord, Base):
     __tablename__ = "appointment"
     __table_args__ = (Index("ix_appointment_day", "day"),)

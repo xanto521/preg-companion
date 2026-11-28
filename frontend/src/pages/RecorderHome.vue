@@ -8,6 +8,7 @@ import AppBrand from '../components/AppBrand.vue'
 import CheckupForm from '../components/CheckupForm.vue'
 import DailyJournal from '../components/DailyJournal.vue'
 import JournalCalendar from '../components/JournalCalendar.vue'
+import LabReports from '../components/LabReports.vue'
 import MealPlans from '../components/MealPlans.vue'
 import MilestoneSettings from '../components/MilestoneSettings.vue'
 import NotesQuestions from '../components/NotesQuestions.vue'
@@ -22,6 +23,9 @@ const session = ref(null)
 const snapshot = ref(null)
 const records = ref([])
 const appointments = ref([])
+const labReports = ref([])
+const labTotal = ref(0)
+const labInitial = ref('list')
 const options = ref([])
 const setupToken = ref('')
 const username = ref(readStoredUsername())
@@ -49,6 +53,7 @@ function recentNames(items, field) {
 
 const hospitals = computed(() => recentNames([...records.value, ...appointments.value], 'hospital'))
 const doctors = computed(() => recentNames(records.value, 'doctor'))
+const labAttention = computed(() => labReports.value[0]?.attention_count || 0)
 const upcomingAppointments = computed(() =>
   appointments.value.filter(record => record.day >= snapshot.value?.today),
 )
@@ -92,6 +97,8 @@ function fail(problem) {
     snapshot.value = null
     records.value = []
     appointments.value = []
+    labReports.value = []
+    labTotal.value = 0
     selected.value = null
     calendarDestination.value = null
     view.value = 'home'
@@ -121,13 +128,16 @@ function openCalendarEntry(entry, day) {
 }
 
 async function loadDashboard() {
-  const [current, checkups, definitions, scheduled] = await Promise.all([
+  const [current, checkups, definitions, scheduled, labs] = await Promise.all([
     api('/pregnancy'), api('/checkups'), api('/metrics/definitions'), api('/appointments'),
+    api('/lab-reports?limit=3'),
   ])
   snapshot.value = current
   records.value = checkups
   appointments.value = scheduled
   options.value = definitions
+  labReports.value = labs.items
+  labTotal.value = labs.total
 }
 
 async function load() {
@@ -183,6 +193,8 @@ async function logout() {
     snapshot.value = null
     records.value = []
     appointments.value = []
+    labReports.value = []
+    labTotal.value = 0
     selected.value = null
     try {
       for (const key of Object.keys(sessionStorage)) {
@@ -209,6 +221,16 @@ async function openCheckup(id = null) {
   } finally {
     busy.value = false
   }
+}
+
+function openLabs(initial = 'list') {
+  labInitial.value = initial
+  return changeView('labs')
+}
+
+function closeLabs() {
+  labInitial.value = 'list'
+  return changeView('home')
 }
 
 async function openAppointments() {
@@ -346,6 +368,8 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', readSetupLink))
         @close="returnFromEntry" @switch="changeView" @failed="fail" />
       <AppointmentJournal v-else-if="view === 'appointments'" :records="appointments" :today="snapshot.today"
         :hospitals="hospitals" :initial-id="calendarDestination?.record_id" @close="returnFromEntry" @changed="appointmentChanged" @failed="fail" />
+      <LabReports v-else-if="view === 'labs'" :key="labInitial" :initial="labInitial" :snapshot="snapshot"
+        @close="closeLabs" @failed="fail" />
       <CheckupForm v-else-if="view === 'checkup'" :record="selected" :snapshot="snapshot"
         :options="options" :hospitals="hospitals" :doctors="doctors" :previous="records[0]" @saved="checkupSaved" @close="closeEditor" @failed="fail" />
 
@@ -389,6 +413,27 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', readSetupLink))
         </div>
 
         <RecordingShortcuts :today="snapshot.today" @navigate="changeView" @failed="fail" />
+
+        <section class="checkup-section">
+          <div class="section-heading">
+            <h2>检查报告</h2>
+            <div class="settings-controls">
+              <button class="button-text" type="button" :disabled="busy" @click="openLabs()">时间线与日历</button>
+              <button class="button-primary" type="button" :disabled="busy" @click="openLabs('import')">导入检查单</button>
+            </div>
+          </div>
+          <button class="record-button panel" type="button" :disabled="busy" @click="openLabs()">
+            <span>
+              <strong>{{ labTotal ? `${labTotal} 份检验报告` : '还没有检验报告' }}</strong>
+              <small>{{ labTotal
+                ? `${labReports[0].report_date} · ${labReports[0].hospital || '未填写医院'}`
+                : '上传检查单照片和解析结果，按项目、医院、医生查找' }}</small>
+            </span>
+            <span v-if="labAttention" class="lab-state" data-flag="attention">
+              <i aria-hidden="true"></i>最近需关注 {{ labAttention }} 项
+            </span>
+          </button>
+        </section>
 
         <section class="checkup-section">
           <div class="section-heading">

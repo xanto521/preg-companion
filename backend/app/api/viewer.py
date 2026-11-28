@@ -10,12 +10,16 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.models import Appointment, Checkup, DailyLog, MealEntry, Note, SymptomEntry, utc_now
+from app.db.models import (
+    Appointment, Checkup, DailyLog, LabReport, MealEntry, Note, SymptomEntry, utc_now,
+)
 from app.db.session import Database
 from app.domain.gestation import gestational_days
 from app.domain.pregnancy import current_pregnancy
 from app.domain.trends import TrendMetric, TrendSeries, trend_metrics, trend_series
-from app.domain.visibility import visible_appointment, visible_checkup, visible_daily_log, visible_note
+from app.domain.visibility import (
+    visible_appointment, visible_checkup, visible_daily_log, visible_lab_report, visible_note,
+)
 from app.security.sharing import VIEW_SCOPE, active_share, valid_share
 
 router = APIRouter(prefix="/view", tags=["family view"], include_in_schema=False)
@@ -41,7 +45,7 @@ class SharedAppointment(BaseModel):
 
 
 class SharedEntry(BaseModel):
-    kind: Literal["checkup", "daily", "note"]
+    kind: Literal["checkup", "daily", "note", "lab"]
     day: date
     title: str | None = None
     text: str | None = None
@@ -124,6 +128,19 @@ def summary(token: str, request: Request, db: Database) -> SharedSummary:
                 Checkup.visit_date.desc(), Checkup.visit_time.desc(), Checkup.id.desc(),
             ).limit(RECENT_LIMIT))
         ]
+        # 检验报告只共享存在与写给家人的说明，具体数值留在记录者一侧。
+        lab_entries = [
+            SharedEntry(
+                kind="lab", day=entry.report_date, text=entry.viewer_note,
+                title=f"检验报告 · {entry.hospital}" if entry.hospital else "检验报告",
+                ga_days=gestational_days(pregnancy.edd_date, entry.report_date),
+            )
+            for entry in db.scalars(select(LabReport).where(
+                LabReport.pregnancy_id == pregnancy.id, visible_lab_report(),
+            ).order_by(LabReport.report_date.desc(), LabReport.id.desc()).limit(RECENT_LIMIT))
+        ]
+    else:
+        lab_entries = []
     appointments = [
         SharedAppointment(day=entry.day, time=entry.time, hospital=entry.hospital)
         for entry in db.scalars(select(Appointment).where(
@@ -134,7 +151,7 @@ def summary(token: str, request: Request, db: Database) -> SharedSummary:
     daily_entries = db.scalars(select(DailyLog).where(visible_daily_log()).order_by(
         DailyLog.log_date.desc(),
     ).limit(RECENT_LIMIT))
-    entries = list(checkups)
+    entries = [*checkups, *lab_entries]
     for entry in daily_entries:
         tags = db.scalars(select(SymptomEntry.tag).where(SymptomEntry.daily_log_id == entry.id).order_by(SymptomEntry.id))
         meals = db.execute(select(MealEntry.meal_type, MealEntry.description).where(

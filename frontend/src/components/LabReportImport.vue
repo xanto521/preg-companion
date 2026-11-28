@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, ref } from 'vue'
+import { useDropZone, useEventListener, useFileDialog } from '@vueuse/core'
 import { api } from '../api/recorder'
 import { showTip } from '../tips'
 import { evaluateLocally, flagLabels } from './lab'
@@ -16,8 +17,43 @@ const parsing = ref(false)
 const saving = ref(false)
 const error = ref('')
 const viewerVisible = ref(true)
+const zone = ref(null)
+const MAX_PHOTO_BYTES = 20 * 1024 * 1024
 
 const ready = computed(() => Boolean(draft.value && draft.value.results.length))
+
+const { open: openPhotoPicker, onChange: onPhotoPicked } = useFileDialog({
+  accept: 'image/jpeg,image/png,image/webp',
+  multiple: false,
+  reset: true,
+})
+onPhotoPicked(files => {
+  if (files?.length) acceptPhoto(files[0])
+})
+
+const { isOverDropZone } = useDropZone(zone, {
+  multiple: false,
+  onDrop: files => {
+    if (files?.length) acceptPhoto(files[0])
+  },
+})
+
+// 拖到区域外时不要让浏览器直接打开文件，否则会离开当前页面。
+useEventListener(window, 'dragover', event => {
+  if (event.dataTransfer?.types.includes('Files')) event.preventDefault()
+})
+useEventListener(window, 'drop', event => {
+  if (event.dataTransfer?.types.includes('Files')) event.preventDefault()
+})
+
+useEventListener(window, 'paste', event => {
+  const items = event.clipboardData?.items
+  const item = items && [...items].find(entry => entry.kind === 'file' && entry.type.startsWith('image/'))
+  const file = item?.getAsFile()
+  if (!file) return
+  event.preventDefault()
+  if (acceptPhoto(file)) showTip('已粘贴检查单照片。')
+})
 
 function parseInput(text) {
   const value = (text ?? '').trim()
@@ -35,17 +71,30 @@ function flagOf(result) {
   return evaluateLocally(parseInput(result.input).value_num, result.ranges[result.matched_index] || null)
 }
 
-function chooseImage(event) {
-  const file = event.target.files?.[0]
-  event.target.value = ''
-  if (!file) return
-  if (file.size > 20 * 1024 * 1024) {
-    showTip('每个附件最多 20 MB。', 'error')
-    return
+function pastedFile(file) {
+  if (file.name && !/^image\.(png|jpe?g|webp)$/i.test(file.name)) return file
+  const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg'
+  return new File([file], `粘贴的检查单.${extension}`, { type: file.type })
+}
+
+function acceptPhoto(input) {
+  const file = pastedFile(input)
+  if (!file.type.startsWith('image/')) {
+    showTip('请选择 JPG、PNG 或 WebP 图片。', 'error')
+    return false
+  }
+  if (file.size > MAX_PHOTO_BYTES) {
+    showTip('每张照片最多 20 MB。', 'error')
+    return false
   }
   clearImage()
   photo.value = file
   previewUrl.value = URL.createObjectURL(file)
+  return true
+}
+
+function sizeLabel(bytes) {
+  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
 }
 
 function clearImage() {
@@ -173,17 +222,32 @@ onBeforeUnmount(clearImage)
     <section class="panel fields">
       <h2>1. 检查单照片</h2>
       <p class="settings-help">照片和结果一起存档，只有记录者能看到原图。</p>
-      <div class="settings-controls">
-        <label class="button-secondary lab-file-button">
-          {{ photo ? '更换照片' : '选择照片' }}
-          <input type="file" accept="image/jpeg,image/png,image/webp" @change="chooseImage">
-        </label>
-        <button v-if="photo" class="button-text" type="button" @click="clearImage">移除</button>
-        <small v-if="photo">{{ photo.name }}</small>
+      <button ref="zone" class="lab-dropzone" type="button" :data-active="isOverDropZone"
+        :data-filled="Boolean(previewUrl)" aria-label="选择检查单照片，支持拖入或粘贴"
+        @click="openPhotoPicker()">
+        <template v-if="previewUrl">
+          <img :src="previewUrl" :alt="photo?.name || '待上传的检查单照片'">
+          <span class="lab-dropzone-hint">
+            {{ isOverDropZone ? '松手即可替换这张照片' : '点击更换，也可以拖入或粘贴新照片' }}
+          </span>
+        </template>
+        <template v-else>
+          <span class="lab-dropzone-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+              stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+              <circle cx="8.5" cy="9.5" r="1.5"></circle>
+              <path d="M21 15.5 16.5 11 9.5 18.5"></path>
+            </svg>
+          </span>
+          <strong>{{ isOverDropZone ? '松手即可添加这张照片' : '拖入检查单照片，或点击选择' }}</strong>
+          <small>也可以直接粘贴（⌘V / Ctrl+V）；支持 JPG、PNG、WebP，单张 20 MB 以内</small>
+        </template>
+      </button>
+      <div v-if="photo" class="lab-photo-meta">
+        <small>{{ photo.name }} · {{ sizeLabel(photo.size) }}</small>
+        <button class="button-text" type="button" @click="clearImage">移除照片</button>
       </div>
-      <figure v-if="previewUrl" class="lab-upload-preview">
-        <img :src="previewUrl" alt="待上传的检查单照片">
-      </figure>
     </section>
 
     <section class="panel fields">

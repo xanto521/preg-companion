@@ -88,6 +88,7 @@ ALIASES: dict[str, str] = {
     "孕酮": "progesterone", "血清孕酮": "progesterone",
     "estradiol": "estradiol", "e2": "estradiol", "雌二醇": "estradiol",
     "prolactin": "prolactin", "prl": "prolactin", "泌乳素": "prolactin",
+    "垂体泌乳素": "prolactin", "催乳素": "prolactin",
     "tsh": "tsh", "促甲状腺激素": "tsh", "超敏促甲状腺激素": "tsh",
     "ft4": "ft4", "游离甲状腺素": "ft4", "游离t4": "ft4",
     "ft3": "ft3", "游离三碘甲状腺原氨酸": "ft3", "游离t3": "ft3",
@@ -140,6 +141,10 @@ PREGNANCY_STAGES: dict[str, tuple[str, int, int]] = {
     "latepregnancy": ("孕晚期", 196, 294),
     "thirdtrimester": ("孕晚期", 196, 294),
     "pregnancy": ("妊娠期", 0, 294),
+    "孕早期": ("孕早期", 0, 97),
+    "孕中期": ("孕中期", 98, 195),
+    "孕晚期": ("孕晚期", 196, 294),
+    "妊娠期": ("妊娠期", 0, 294),
 }
 
 NON_PREGNANCY_LABELS = {
@@ -153,13 +158,34 @@ NON_PREGNANCY_LABELS = {
     "postmenopause": "绝经后",
     "menopause": "绝经后",
     "ovulationphase": "排卵期",
+    "未怀孕个体": "未孕",
+    "未孕": "未孕",
+    "非妊娠": "未孕",
+    "非孕期": "未孕",
+    "男性": "男性",
+    "女性": "女性",
+    "卵泡期": "卵泡期",
+    "黄体期": "黄体期",
+    "排卵期": "排卵期",
+    "绝经后": "绝经后",
 }
 
 UNIT_ALIASES = {"miu/ml": "mIU/ml", "miu/l": "mIU/L", "iu/l": "IU/L", "u/l": "U/L"}
 
+# 同一份报告里既有男性也有女性范围时，这个应用默认按女性参考值展示。
+FEMALE_LABELS = {
+    "female", "女性", "卵泡期", "follicularphase", "排卵期", "ovulationphase",
+    "黄体期", "lutealphase", "绝经后", "postmenopause", "menopause",
+}
+
 RANGE_PATTERN = re.compile(r"^(-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)$")
 LIMIT_PATTERN = re.compile(r"^([<>≤≥]=?)(-?\d+(?:\.\d+)?)$")
 WEEK_PATTERN = re.compile(r"^week(\d+)[-_](\d+)$")
+FLAT_SPLIT_PATTERN = re.compile(r"[|｜]")
+LABEL_VALUE_PATTERN = re.compile(r"^(.*?)[：:]\s*(.*)$")
+SPACED_VALUE_PATTERN = re.compile(r"^(.+?)\s+([<>≤≥]?-?\d.*)$")
+GLUED_VALUE_PATTERN = re.compile(r"^(.+?)([<>≤≥]-?\d+(?:\.\d+)?)$")
+FLAT_WEEK_PATTERN = re.compile(r"^(\d+)[-~](\d+)周$")
 
 
 @dataclass
@@ -269,20 +295,78 @@ def _range_from_key(path: list[str]) -> tuple[str, str, int | None, int | None]:
         label, low, high = PREGNANCY_STAGES[key]
         return label, "pregnancy", low, high
     if key in NON_PREGNANCY_LABELS:
-        return NON_PREGNANCY_LABELS[key], "non_pregnancy", None, None
+        group = "female" if key in FEMALE_LABELS else "non_pregnancy"
+        return NON_PREGNANCY_LABELS[key], group, None, None
     group = "pregnancy" if any(normalize_key(part) == "pregnancy" for part in path[:-1]) else "other"
     raw = str(path[-1]).strip()
     return (raw or "参考范围"), group, None, None
 
 
+def _range_order(item: RefRange) -> tuple[int, int]:
+    return (0 if item.group == "pregnancy" else 1, item.ga_from if item.ga_from is not None else 9999)
+
+
+def _label_meta(label: str) -> tuple[str, str, int | None, int | None]:
+    """扁平字符串里的标签（孕 1-10 周、卵泡期、未怀孕个体…）转成范围元数据。"""
+    text = label.strip()
+    key = normalize_key(text)
+    week = FLAT_WEEK_PATTERN.match(key)
+    if week:
+        start, end = int(week.group(1)), int(week.group(2))
+        return f"孕 {start}–{end} 周", "pregnancy", 0 if start <= 1 else start * 7, end * 7 + 6
+    if key in PREGNANCY_STAGES:
+        stage_label, low, high = PREGNANCY_STAGES[key]
+        return stage_label, "pregnancy", low, high
+    if key in {"未怀孕个体", "未孕", "非妊娠", "非孕期"}:
+        return "未孕", "non_pregnancy", None, None
+    if key in NON_PREGNANCY_LABELS:
+        group = "female" if key in FEMALE_LABELS else "non_pregnancy"
+        return NON_PREGNANCY_LABELS[key], group, None, None
+    return text, "other", None, None
+
+
+def _split_flat_part(part: str) -> tuple[str, str]:
+    match = LABEL_VALUE_PATTERN.match(part)
+    if match:
+        return match.group(1).strip(), match.group(2).strip()
+    match = SPACED_VALUE_PATTERN.match(part)
+    if match:
+        return match.group(1).strip(), match.group(2).strip()
+    match = GLUED_VALUE_PATTERN.match(part)
+    if match:
+        return match.group(1).strip(), match.group(2).strip()
+    low, high = parse_bounds(part)
+    if low is not None or high is not None:
+        return "", part
+    return part, ""
+
+
+def _flat_ranges(text: str) -> list[RefRange]:
+    """解析「男性:0-0.64 | 女性: | 卵泡期:0-0.95」这种单行拼接的范围。"""
+    ranges = []
+    for part in (chunk.strip() for chunk in FLAT_SPLIT_PATTERN.split(text)):
+        if not part:
+            continue
+        label, value = _split_flat_part(part)
+        if not value:
+            continue
+        low, high = parse_bounds(value)
+        if low is None and high is None:
+            continue
+        range_label, group, ga_from, ga_to = _label_meta(label)
+        ranges.append(RefRange(range_label, group, value, low, high, ga_from, ga_to))
+    if not ranges:
+        low, high = parse_bounds(text)
+        return [RefRange("", "other", text.strip(), low, high)]
+    ranges.sort(key=_range_order)
+    return ranges
+
+
 def normalize_ranges(raw: Any) -> list[RefRange]:
-    """接受报告原始嵌套结构，也接受已经归一化过的条目列表。"""
+    """接受报告原始嵌套结构、单行拼接字符串，也接受已归一化过的条目列表。"""
     if isinstance(raw, str):
         text = raw.strip()
-        if not text:
-            return []
-        low, high = parse_bounds(text)
-        return [RefRange("", "other", text, low, high)]
+        return _flat_ranges(text) if text else []
     ranges: list[RefRange] = []
 
     def visit(node: Any, path: list[str]) -> None:
@@ -316,7 +400,7 @@ def normalize_ranges(raw: Any) -> list[RefRange]:
 
     visit(raw, [])
     # 孕期范围排在前面，方便界面直接展示「当前孕周适用」的那条。
-    ranges.sort(key=lambda item: (0 if item.group == "pregnancy" else 1, item.ga_from if item.ga_from is not None else 9999))
+    ranges.sort(key=_range_order)
     return ranges
 
 
@@ -329,7 +413,13 @@ def pick_range(ranges: list[RefRange], ga_days: int | None) -> RefRange | None:
                     return item
         loose = [item for item in pregnancy if item.ga_from is None]
         return loose[0] if len(loose) == 1 else None
-    # 报告只给了通用范围（成人与孕期共用，如血小板）时直接用它。
+    # 没有孕期范围时优先用女性范围，其次才是唯一的通用范围。
+    female = [
+        item for item in ranges
+        if item.group == "female" and (item.low is not None or item.high is not None)
+    ]
+    if female:
+        return female[0]
     fallback = [item for item in ranges if item.low is not None or item.high is not None]
     return fallback[0] if len(fallback) == 1 else None
 
@@ -459,6 +549,8 @@ def parse_payload(payload: dict[str, Any]) -> ParsedReport:
         )
         if not ranges:
             warnings.append(f"「{item_name}」没有参考范围，只记录数值。")
+        elif all(item.low is None and item.high is None for item in ranges):
+            warnings.append(f"「{item_name}」的参考范围无法解析，只记录数值。")
         results.append(ParsedResult(
             name=clean_name(name or short_name), short_name=short_name,
             item_code=item_code, item_name=item_name, category=category,
@@ -477,11 +569,16 @@ def parse_payload(payload: dict[str, Any]) -> ParsedReport:
     if report_date is None:
         warnings.append("没有读到采样日期，请手动选择报告日期。")
 
+    test_type = _text(report.get("testType"))
+    if test_type and ("..." in test_type or "…" in test_type or len(test_type) > 24):
+        # 解析工具偶尔把页眉截成半截项目名，宁可用通用标题。
+        test_type = None
+
     return ParsedReport(
         hospital=hospital,
         hospital_second=hospital_second,
         report_type=_text(
-            report.get("testType") or report.get("reportType")
+            test_type or report.get("reportType")
             or report.get("reportTitle") or report.get("type")
         ),
         report_date=report_date,

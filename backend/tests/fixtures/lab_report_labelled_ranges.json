@@ -1,0 +1,60 @@
+{
+  "report": {
+    "header": "SHHR或长三角HR",
+    "testType": "抗甲状腺球蛋白抗体测定(TGAb...",
+    "hospital": {
+      "name1": "上海市第八人民医院",
+      "name2": "上海市第六人民医院 徐汇分院"
+    },
+    "reportTitle": "检验报告单",
+    "sampleId": "722"
+  },
+  "patient": {
+    "name": "屈培君",
+    "gender": "女",
+    "age": 36,
+    "patientType": "门诊",
+    "medicalRecordNo": "E500B88A5",
+    "department": "早孕门诊",
+    "bedNo": "",
+    "diagnosis": "妊娠状态",
+    "doctor": "侯美芹"
+  },
+  "specimen": {
+    "type": "血清",
+    "samplingTime": "2026/11/15 10:11:52",
+    "remark": ""
+  },
+  "testResults": [
+    {
+      "name": "△β绒毛膜促性腺激素",
+      "result": 819.60,
+      "unit": "mIU/ml",
+      "referenceRange": "未怀孕个体<5.0 | 女妊娠期: | 1-10周 202-231000 | 11-15周 22536-234990 | 16-22周 8007-50064"
+    },
+    {
+      "name": "#孕酮",
+      "result": 45.50,
+      "unit": "nmol/L",
+      "referenceRange": "男性:0-0.64 | 女性: | 卵泡期:0-0.95 | 黄体期:3.82-50.56 | 绝经后:0-0.64 | 孕早期:8.90-468.41 | 孕中期:71.55-303.05"
+    },
+    {
+      "name": "#垂体泌乳素",
+      "result": 299.22,
+      "unit": "mIU/L",
+      "referenceRange": "男性:72.66-407.4 | 女性:108.78-557.13"
+    },
+    {
+      "name": "#雌二醇",
+      "result": 510.45,
+      "unit": "pmol/L",
+      "referenceRange": "男性:40.37-161.48 | 女性: | 卵泡期:77.07-921.17 | 排卵期:139.46-2381.83 | 黄体期:77.07-1145.04 | 绝经后:<102.76"
+    }
+  ],
+  "processInfo": {
+    "receiveTime": "2026/11/15 10:52:06",
+    "reportTime": "2026/11/16 9:56:29",
+    "tester": "徐旻一",
+    "reviewer": "蒋明明"
+  }
+}

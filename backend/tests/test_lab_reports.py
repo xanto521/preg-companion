@@ -7,7 +7,7 @@ from unittest import TestCase
 from sqlalchemy.orm import Session
 
 from app.api.lab_reports import (
-    detail, find_duplicate, list_facets, list_reports, summarize,
+    RangeInput, ReportInput, ResultInput, detail, find_duplicate, list_facets, list_reports, summarize,
 )
 from app.db.connection import create_sqlite_engine
 from app.db.models import Attachment, Base, LabReport, LabResult, Pregnancy
@@ -53,6 +53,7 @@ SAMPLE = {
 HCG_RANGES = {"nonPregnant": "<5.0", "pregnancy": {"week1-10": "202-231000", "week11-15": "22536-234990"}}
 PROGESTERONE_RANGES = {"pregnancy": {"earlyPregnancy": "8.90-468.41", "midPregnancy": "71.55-303.05"}}
 CBC_FIXTURE = Path(__file__).parent / "fixtures" / "lab_report_cbc.json"
+LABELLED_FIXTURE = Path(__file__).parent / "fixtures" / "lab_report_labelled_ranges.json"
 
 
 class ParsePayloadTest(TestCase):
@@ -129,6 +130,46 @@ class ParsePayloadTest(TestCase):
         self.assertEqual((ranges[0].low, ranges[0].high), (3.5, 9.5))
         self.assertEqual(ranges[0].label, "")
 
+    def test_flat_string_with_labels_is_split(self):
+        ranges = normalize_ranges("男性:0-0.64 | 女性: | 卵泡期:0-0.95 | 孕早期:8.90-468.41")
+        self.assertEqual([item.label for item in ranges], ["孕早期", "男性", "卵泡期"])
+        self.assertEqual(pick_range(ranges, 40).label, "孕早期")
+        self.assertEqual((ranges[1].low, ranges[1].high), (0.0, 0.64))
+        self.assertEqual(ranges[2].group, "female")
+
+
+class LabelledRangePayloadTest(TestCase):
+    def setUp(self):
+        self.parsed = parse_payload(json.loads(LABELLED_FIXTURE.read_text(encoding="utf-8")))
+
+    def test_truncated_test_type_falls_back_to_title(self):
+        self.assertEqual(self.parsed.report_type, "检验报告单")
+        self.assertEqual(self.parsed.warnings, [])
+        self.assertEqual(self.parsed.sample_id, "722")
+        self.assertEqual(len(self.parsed.results), 4)
+
+    def test_week_and_stage_labels_are_matched(self):
+        by_code = {result.item_code: result for result in self.parsed.results}
+        hcg = by_code["hcg"]
+        self.assertEqual([item.label for item in hcg.ranges], ["孕 1–10 周", "孕 11–15 周", "孕 16–22 周", "未孕"])
+        matched = pick_range(hcg.ranges, 33)
+        self.assertEqual((matched.label, matched.ga_from, matched.ga_to), ("孕 1–10 周", 0, 76))
+        self.assertEqual(evaluate(hcg.value_num, matched), FLAG_NORMAL)
+        matched = pick_range(hcg.ranges, 90)
+        self.assertEqual(matched.label, "孕 11–15 周")
+        progesterone = by_code["progesterone"]
+        self.assertEqual(pick_range(progesterone.ranges, 33).label, "孕早期")
+        self.assertEqual(evaluate(progesterone.value_num, pick_range(progesterone.ranges, 33)), FLAG_NORMAL)
+
+    def test_female_ranges_are_preferred_without_pregnancy_range(self):
+        by_code = {result.item_code: result for result in self.parsed.results}
+        prolactin = by_code["prolactin"]
+        self.assertEqual(pick_range(prolactin.ranges, 33).label, "女性")
+        self.assertEqual(evaluate(prolactin.value_num, pick_range(prolactin.ranges, 33)), FLAG_NORMAL)
+        estradiol = by_code["estradiol"]
+        self.assertEqual(pick_range(estradiol.ranges, 33).label, "卵泡期")
+        self.assertEqual(evaluate(estradiol.value_num, pick_range(estradiol.ranges, 33)), FLAG_NORMAL)
+
 
 class CbcPayloadTest(TestCase):
     def setUp(self):
@@ -156,6 +197,18 @@ class CbcPayloadTest(TestCase):
         self.assertEqual(evaluate(crp.value_num, pick_range(crp.ranges, 40)), FLAG_NORMAL)
         self.assertEqual(by_code["hematocrit"].item_name, "红细胞压积")
         self.assertEqual(by_code["wbc"].value_num, 6.66)
+
+
+class ReportPayloadTest(TestCase):
+    def test_female_range_group_is_accepted(self):
+        payload = ReportInput(
+            report_date=date(2026, 11, 15),
+            results=[ResultInput(
+                name="雌二醇", value_num=510.45, unit="pmol/L",
+                ranges=[RangeInput(group="female", text="77.07-921.17", low=77.07, high=921.17)],
+            )],
+        )
+        self.assertEqual(payload.results[0].ranges[0].group, "female")
 
 
 class LabReportQueryTest(TestCase):

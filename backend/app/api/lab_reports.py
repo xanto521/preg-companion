@@ -38,7 +38,7 @@ class RangeInput(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     label: str = Field(default="参考范围", max_length=40)
-    group: Literal["pregnancy", "non_pregnancy", "other"] = "other"
+    group: Literal["pregnancy", "female", "non_pregnancy", "other"] = "other"
     text: str = Field(default="", max_length=80)
     low: FiniteFloat | None = None
     high: FiniteFloat | None = None

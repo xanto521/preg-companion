@@ -148,8 +148,8 @@ class LabelledRangePayloadTest(TestCase):
     def setUp(self):
         self.parsed = parse_payload(json.loads(LABELLED_FIXTURE.read_text(encoding="utf-8")))
 
-    def test_truncated_test_type_falls_back_to_title(self):
-        self.assertEqual(self.parsed.report_type, "检验报告单")
+    def test_truncated_test_type_is_completed(self):
+        self.assertEqual(self.parsed.report_type, "抗甲状腺球蛋白抗体测定(TGAb)")
         self.assertEqual(self.parsed.warnings, [])
         self.assertEqual(self.parsed.sample_id, "722")
         self.assertEqual(len(self.parsed.results), 4)
@@ -183,7 +183,7 @@ class ThyroidPayloadTest(TestCase):
 
     def test_semicolon_panel_is_parsed(self):
         self.assertEqual(self.parsed.warnings, [])
-        self.assertEqual(self.parsed.report_type, "检验报告单")
+        self.assertEqual(self.parsed.report_type, "抗甲状腺球蛋白抗体测定(TGAb)")
         by_code = {result.item_code: result for result in self.parsed.results}
         self.assertEqual(set(by_code), {"tsh", "tpoab", "tgab", "trab"})
         tsh = by_code["tsh"]

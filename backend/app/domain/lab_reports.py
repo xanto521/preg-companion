@@ -580,9 +580,15 @@ def parse_payload(payload: dict[str, Any]) -> ParsedReport:
         warnings.append("没有读到采样日期，请手动选择报告日期。")
 
     test_type = _text(report.get("testType"))
-    if test_type and ("..." in test_type or "…" in test_type or len(test_type) > 24):
-        # 解析工具偶尔把页眉截成半截项目名，宁可用通用标题。
-        test_type = None
+    if test_type:
+        # 解析工具偶尔把项目名截成「…(TGAb...」，补回省略号和缺失的右括号。
+        test_type = re.sub(r"(?:\.{2,}|…+)\s*$", "", test_type).strip()
+        if test_type.count("（") > test_type.count("）"):
+            test_type = f"{test_type}）"
+        if test_type.count("(") > test_type.count(")"):
+            test_type = f"{test_type})"
+        if not test_type or len(test_type) > 32:
+            test_type = None
 
     return ParsedReport(
         hospital=hospital,

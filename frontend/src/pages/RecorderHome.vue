@@ -91,6 +91,14 @@ async function changeView(target) {
   page.value?.focus({ preventScroll: true })
 }
 
+function goHome() {
+  if (view.value === 'home') {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+    return
+  }
+  changeView('home')
+}
+
 function fail(problem) {
   if (problem.status === 401 && session.value?.authenticated) {
     session.value = { authenticated: false, configured: true }
@@ -299,7 +307,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', readSetupLink))
 <template>
   <main ref="page" class="recorder-shell" tabindex="-1" @invalid.capture="showValidationTip">
     <header class="app-header">
-      <AppBrand />
+      <AppBrand :clickable="Boolean(session?.authenticated)" @home="goHome" />
       <div v-if="session?.authenticated && view === 'home'" class="settings-controls">
         <button class="button-text" type="button" :disabled="busy" @click="changeView('milestones')">里程碑与日历</button>
         <button class="button-text" type="button" :disabled="busy" @click="changeView('share')">家人分享</button>

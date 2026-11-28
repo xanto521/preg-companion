@@ -132,7 +132,10 @@ def summary(token: str, request: Request, db: Database) -> SharedSummary:
         lab_entries = [
             SharedEntry(
                 kind="lab", day=entry.report_date, text=entry.viewer_note,
-                title=f"检验报告 · {entry.hospital}" if entry.hospital else "检验报告",
+                title=(
+                    f"{'超声检查' if entry.kind == 'ultrasound' else '检验报告'}"
+                    + (f" · {entry.hospital}" if entry.hospital else "")
+                ),
                 ga_days=gestational_days(pregnancy.edd_date, entry.report_date),
             )
             for entry in db.scalars(select(LabReport).where(

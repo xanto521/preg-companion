@@ -432,7 +432,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', readSetupLink))
           </div>
           <button class="record-button panel" type="button" :disabled="busy" @click="openLabs()">
             <span>
-              <strong>{{ labTotal ? `${labTotal} 份检验报告` : '还没有检验报告' }}</strong>
+              <strong>{{ labTotal ? `${labTotal} 份检查报告` : '还没有检查报告' }}</strong>
               <small>{{ labTotal
                 ? `${labReports[0].report_date} · ${labReports[0].hospital || '未填写医院'}`
                 : '上传检查单照片和解析结果，按项目、医院、医生查找' }}</small>

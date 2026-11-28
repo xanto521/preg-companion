@@ -120,6 +120,11 @@ export function sparkline(history, width = 260, height = 48) {
 export function reportPayload(detail) {
   return {
     report_date: detail.report_date,
+    kind: detail.kind || 'lab',
+    exam_item: detail.exam_item,
+    instrument: detail.instrument,
+    body: detail.body || [],
+    impressions: detail.impressions || [],
     report_type: detail.report_type,
     hospital: detail.hospital,
     hospital_second: detail.hospital_second,

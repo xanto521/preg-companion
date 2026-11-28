@@ -24,9 +24,13 @@ const uploading = ref(false)
 const photoInput = ref(null)
 
 const metaLine = computed(() => {
-  const parts = [props.report.doctor, props.report.department]
-  if (props.report.sample_id) parts.push(`样本号 ${props.report.sample_id}`)
-  return parts.filter(Boolean).join(' · ') || '门诊检验'
+  const parts = []
+  if (props.report.kind === 'ultrasound' && props.report.exam_item) parts.push(props.report.exam_item)
+  parts.push(props.report.doctor, props.report.department)
+  if (props.report.sample_id) {
+    parts.push(`${props.report.kind === 'ultrasound' ? '检查号' : '样本号'} ${props.report.sample_id}`)
+  }
+  return parts.filter(Boolean).join(' · ') || (props.report.kind === 'ultrasound' ? '超声检查' : '门诊检验')
 })
 
 const trends = computed(() => {
@@ -73,6 +77,9 @@ function startEdit() {
     hospital_second: detail.value.hospital_second || '',
     doctor: detail.value.doctor || '',
     department: detail.value.department || '',
+    exam_item: detail.value.exam_item || '',
+    sample_id: detail.value.sample_id || '',
+    impressions: (detail.value.impressions || []).join('\n'),
     summary: detail.value.summary || '',
     viewer_visible: detail.value.viewer_visible,
     viewer_note: detail.value.viewer_note || '',
@@ -98,15 +105,25 @@ async function save() {
     payload.doctor = nullable(form.value.doctor)
     payload.department = nullable(form.value.department)
     payload.summary = nullable(form.value.summary)
+    payload.exam_item = nullable(form.value.exam_item)
+    payload.sample_id = nullable(form.value.sample_id)
+    payload.impressions = form.value.impressions
+      .split('\n').map(line => line.trim()).filter(Boolean)
     payload.viewer_visible = form.value.viewer_visible
     payload.viewer_note = nullable(form.value.viewer_note)
-    payload.results = form.value.results.map(item => ({
-      name: item.name,
-      short_name: item.short_name,
-      unit: item.unit,
-      ranges: item.ranges,
-      ...parseResultInput(item.input),
-    }))
+    if (detail.value.kind === 'ultrasound') {
+      payload.results = []
+      payload.body = detail.value.body || []
+    } else {
+      payload.impressions = []
+      payload.results = form.value.results.map(item => ({
+        name: item.name,
+        short_name: item.short_name,
+        unit: item.unit,
+        ranges: item.ranges,
+        ...parseResultInput(item.input),
+      }))
+    }
     payload.version = detail.value.version
     detail.value = await api(`/lab-reports/${detail.value.id}`, { method: 'PUT', data: payload })
     editing.value = false
@@ -174,7 +191,10 @@ watch(() => props.report.version, async () => {
     <button class="lab-card-toggle" type="button" :aria-expanded="expanded" @click="toggle">
       <span class="lab-card-top">
         <span class="lab-type">{{ report.report_type || '检验报告' }}</span>
-        <span v-if="report.attention_count" class="lab-state" data-flag="attention">
+        <span v-if="report.kind === 'ultrasound'" class="lab-state">
+          <i aria-hidden="true"></i>{{ report.impressions.length }} 条提示
+        </span>
+        <span v-else-if="report.attention_count" class="lab-state" data-flag="attention">
           <i aria-hidden="true"></i>需关注 {{ report.attention_count }} 项
         </span>
         <span v-else class="lab-state" data-flag="normal"><i aria-hidden="true"></i>在参考范围内</span>
@@ -185,7 +205,11 @@ watch(() => props.report.version, async () => {
         <small v-if="report.hospital_second && report.hospital_second !== report.hospital">{{ report.hospital_second }}</small>
       </span>
       <span class="lab-card-meta">{{ metaLine }}</span>
-      <span class="lab-values-inline">
+      <span v-if="report.kind === 'ultrasound'" class="lab-impressions-inline">
+        <span v-for="item in report.impressions.slice(0, 3)" :key="item" class="lab-impression">{{ item }}</span>
+        <span v-if="report.impressions.length > 3" class="lab-value-more">+{{ report.impressions.length - 3 }} 条</span>
+      </span>
+      <span v-else class="lab-values-inline">
         <span v-for="result in report.results_preview" :key="result.item_code + result.name" class="lab-value">
           <small>{{ result.item_name }}</small>
           <strong>{{ resultValue(result) }}</strong>
@@ -199,7 +223,7 @@ watch(() => props.report.version, async () => {
         </span>
       </span>
       <span class="lab-card-foot">
-        {{ expanded ? '收起' : '查看结果' }}<i class="lab-chevron" aria-hidden="true"></i>
+        {{ expanded ? '收起' : report.kind === 'ultrasound' ? '查看报告' : '查看结果' }}<i class="lab-chevron" aria-hidden="true"></i>
       </span>
     </button>
 
@@ -222,9 +246,9 @@ watch(() => props.report.version, async () => {
             </div>
             <div class="field-row">
               <label class="field"><span>科室</span><input v-model="form.department" maxlength="100"></label>
-              <label class="field"><span>备注</span><input v-model="form.summary" maxlength="4000"></label>
+              <label v-if="detail.kind !== 'ultrasound'" class="field"><span>备注</span><input v-model="form.summary" maxlength="4000"></label>
             </div>
-            <fieldset class="lab-edit-results">
+            <fieldset v-if="detail.kind === 'lab'" class="lab-edit-results">
               <legend>检验结果</legend>
               <label v-for="item in form.results" :key="item.name" class="lab-edit-result">
                 <span>{{ item.name }}</span>
@@ -234,6 +258,16 @@ watch(() => props.report.version, async () => {
                 </span>
               </label>
             </fieldset>
+            <template v-else>
+              <div class="field-row">
+                <label class="field"><span>检查项目</span><input v-model="form.exam_item" maxlength="120"></label>
+                <label class="field"><span>检查号</span><input v-model="form.sample_id" maxlength="60"></label>
+              </div>
+              <label class="field">
+                <span>超声提示 <small>每行一条</small></span>
+                <textarea v-model="form.impressions" rows="3"></textarea>
+              </label>
+            </template>
             <label class="check-field"><input v-model="form.viewer_visible" type="checkbox">允许家人看到这次检查</label>
             <label class="field">
               <span>写给家人的说明 <small>只共享这段文字，不共享数值</small></span>
@@ -256,7 +290,20 @@ watch(() => props.report.version, async () => {
             <figcaption>检查单原图 · 点击查看大图</figcaption>
           </figure>
 
-          <ul class="lab-results">
+          <dl v-if="detail.kind === 'ultrasound' && detail.body.length" class="lab-sections">
+            <div v-for="section in detail.body" :key="section.label">
+              <dt>{{ section.label }}</dt>
+              <dd>{{ section.text }}</dd>
+            </div>
+          </dl>
+          <section v-if="detail.kind === 'ultrasound' && detail.impressions.length" class="lab-impressions">
+            <h3>超声提示</h3>
+            <ul>
+              <li v-for="item in detail.impressions" :key="item">{{ item }}</li>
+            </ul>
+          </section>
+
+          <ul v-if="detail.kind !== 'ultrasound'" class="lab-results">
             <li v-for="result in detail.results" :key="result.item_code + result.name" class="lab-result">
               <div class="lab-result-head">
                 <span class="lab-result-name">
@@ -296,13 +343,35 @@ watch(() => props.report.version, async () => {
           </ul>
 
           <dl class="lab-meta">
-            <div><dt>采样时间</dt><dd>{{ timestampLabel(detail.sampling_at) || '—' }}</dd></div>
+            <div>
+              <dt>{{ detail.kind === 'ultrasound' ? '登记时间' : '采样时间' }}</dt>
+              <dd>{{ timestampLabel(detail.sampling_at) || '—' }}</dd>
+            </div>
             <div><dt>报告时间</dt><dd>{{ timestampLabel(detail.reported_at) || '—' }}</dd></div>
-            <div><dt>送检医生</dt><dd>{{ detail.doctor || '—' }}</dd></div>
+            <div>
+              <dt>{{ detail.kind === 'ultrasound' ? '检查者' : '送检医生' }}</dt>
+              <dd>{{ detail.doctor || '—' }}</dd>
+            </div>
             <div><dt>科室</dt><dd>{{ detail.department || '—' }}</dd></div>
-            <div><dt>检验 / 审核</dt><dd>{{ [detail.tester, detail.reviewer].filter(Boolean).join(' / ') || '—' }}</dd></div>
-            <div><dt>样本</dt><dd>{{ [detail.sample_type, detail.sample_id ? `样本号 ${detail.sample_id}` : ''].filter(Boolean).join(' · ') || '—' }}</dd></div>
-            <div v-if="detail.medical_record_no"><dt>病历号</dt><dd>{{ detail.medical_record_no }}</dd></div>
+            <div v-if="detail.kind === 'ultrasound' && detail.exam_item">
+              <dt>检查项目</dt><dd>{{ detail.exam_item }}</dd>
+            </div>
+            <div v-if="detail.kind === 'ultrasound' && detail.instrument">
+              <dt>仪器</dt><dd>{{ detail.instrument }}</dd>
+            </div>
+            <div>
+              <dt>{{ detail.kind === 'ultrasound' ? '检查 / 审核' : '检验 / 审核' }}</dt>
+              <dd>{{ [detail.tester, detail.reviewer].filter(Boolean).join(' / ') || '—' }}</dd>
+            </div>
+            <div v-if="detail.kind === 'ultrasound'"><dt>检查号</dt><dd>{{ detail.sample_id || '—' }}</dd></div>
+            <div v-else>
+              <dt>样本</dt>
+              <dd>{{ [detail.sample_type, detail.sample_id ? `样本号 ${detail.sample_id}` : ''].filter(Boolean).join(' · ') || '—' }}</dd>
+            </div>
+            <div v-if="detail.medical_record_no">
+              <dt>{{ detail.kind === 'ultrasound' ? '门诊号' : '病历号' }}</dt>
+              <dd>{{ detail.medical_record_no }}</dd>
+            </div>
             <div v-if="detail.diagnosis"><dt>诊断</dt><dd>{{ detail.diagnosis }}</dd></div>
             <div v-if="detail.hospital_second && detail.hospital_second !== detail.hospital">
               <dt>报告单位</dt><dd>{{ detail.hospital_second }}</dd>
@@ -310,7 +379,11 @@ watch(() => props.report.version, async () => {
             <div v-if="detail.summary"><dt>备注</dt><dd>{{ detail.summary }}</dd></div>
           </dl>
 
-          <p class="lab-disclaimer">参考范围按报告原文与孕周匹配，只作记录，不代替医生判断。</p>
+          <p class="lab-disclaimer">
+            {{ detail.kind === 'ultrasound'
+              ? '报告内容按原文记录，只作留存，不代替医生判断。'
+              : '参考范围按报告原文与孕周匹配，只作记录，不代替医生判断。' }}
+          </p>
 
           <div class="lab-actions">
             <button class="button-secondary" type="button" :disabled="saving" @click="startEdit">编辑</button>
@@ -324,7 +397,7 @@ watch(() => props.report.version, async () => {
       </template>
     </div>
 
-    <ConfirmTip v-if="deleting" message="删除这份检验报告和它的照片？" action="确认删除"
+    <ConfirmTip v-if="deleting" message="删除这份检查报告和它的照片？" action="确认删除"
       :busy="saving" @cancel="deleting = false" @confirm="remove" />
   </article>
 </template>

@@ -8,8 +8,8 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, PositiveInt, model_validator
-from sqlalchemy import delete, func, or_, select
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, PositiveInt, field_validator, model_validator
+from sqlalchemy import Text, cast, delete, func, or_, select
 from starlette.datastructures import UploadFile
 
 from app.api.attachment_requests import (
@@ -46,6 +46,13 @@ class RangeInput(BaseModel):
     ga_to: int | None = Field(default=None, ge=0, le=320)
 
 
+class BodySection(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    label: str = Field(min_length=1, max_length=40)
+    text: str = Field(min_length=1, max_length=4000)
+
+
 class ResultInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
@@ -61,7 +68,12 @@ class ReportInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
     report_date: date
+    kind: Literal["lab", "ultrasound"] = "lab"
     report_type: str | None = Field(default=None, max_length=60)
+    exam_item: str | None = Field(default=None, max_length=120)
+    instrument: str | None = Field(default=None, max_length=120)
+    body: list[BodySection] = Field(default_factory=list, max_length=20)
+    impressions: list[str] = Field(default_factory=list, max_length=20)
     hospital: str | None = Field(default=None, max_length=150)
     hospital_second: str | None = Field(default=None, max_length=150)
     department: str | None = Field(default=None, max_length=100)
@@ -80,8 +92,13 @@ class ReportInput(BaseModel):
     summary: str | None = Field(default=None, max_length=4000)
     viewer_visible: bool = True
     viewer_note: str | None = Field(default=None, max_length=2000)
-    results: list[ResultInput] = Field(min_length=1, max_length=80)
+    results: list[ResultInput] = Field(default_factory=list, max_length=80)
     raw: dict[str, Any] | None = None
+
+    @field_validator("impressions")
+    @classmethod
+    def trim_impressions(cls, values: list[str]) -> list[str]:
+        return [value.strip()[:200] for value in values if value.strip()]
 
     @model_validator(mode="after")
     def validate_local_time(self) -> "ReportInput":
@@ -89,6 +106,14 @@ class ReportInput(BaseModel):
             value = getattr(self, field)
             if value is not None and value.tzinfo is not None:
                 raise ValueError("请填写单据上的当地时间。")
+        return self
+
+    @model_validator(mode="after")
+    def validate_kind(self) -> "ReportInput":
+        if self.kind == "lab" and not self.results:
+            raise ValueError("检验报告至少需要一个检验项目。")
+        if self.kind == "ultrasound" and self.results:
+            raise ValueError("超声报告不需要检验项目。")
         return self
 
 
@@ -147,7 +172,10 @@ class ReportSummary(BaseModel):
     version: int
     report_date: date
     ga_days: int | None
+    kind: str
     report_type: str | None
+    exam_item: str | None
+    impressions: list[str]
     hospital: str | None
     hospital_second: str | None
     doctor: str | None
@@ -162,6 +190,8 @@ class ReportSummary(BaseModel):
 
 
 class ReportDetail(ReportSummary):
+    instrument: str | None
+    body: list[BodySection]
     patient_name: str | None
     patient_type: str | None
     medical_record_no: str | None
@@ -205,7 +235,12 @@ class PreviewRequest(BaseModel):
 class ReportDraft(BaseModel):
     report_date: date | None
     ga_days: int | None
+    kind: str
     report_type: str | None
+    exam_item: str | None
+    instrument: str | None
+    body: list[BodySection]
+    impressions: list[str]
     hospital: str | None
     hospital_second: str | None
     department: str | None
@@ -230,7 +265,7 @@ class ReportDraft(BaseModel):
 def find_report(db: Database, report_id: int) -> LabReport:
     report = db.get(LabReport, report_id)
     if not report or report.deleted_at is not None:
-        raise HTTPException(404, "这份检验报告不存在。")
+        raise HTTPException(404, "这份检查报告不存在。")
     return report
 
 
@@ -308,6 +343,7 @@ def summarize(
     image = next((item for item in attachments if (item.mime or "").startswith("image/")), None)
     return ReportSummary(
         id=report.id, version=report.version, report_date=report.report_date, ga_days=ga_days,
+        kind=report.kind, exam_item=report.exam_item, impressions=report.impressions or [],
         report_type=report.report_type, hospital=report.hospital, hospital_second=report.hospital_second,
         doctor=report.doctor, department=report.department, sample_id=report.sample_id,
         viewer_visible=report.viewer_visible, result_count=len(views),
@@ -351,6 +387,8 @@ def detail(db: Database, report: LabReport, pregnancy: Pregnancy | None) -> Repo
     summary = summarize(report, results, attachments, ga_days)
     return ReportDetail(
         **summary.model_dump(),
+        instrument=report.instrument,
+        body=[BodySection(**item) for item in report.body or []],
         patient_name=report.patient_name, patient_type=report.patient_type,
         medical_record_no=report.medical_record_no, diagnosis=report.diagnosis,
         sample_type=report.sample_type, sampling_at=report.sampling_at,
@@ -377,8 +415,9 @@ def clean_ranges(ranges: list[RangeInput]) -> list[dict[str, Any]]:
 def apply_payload(report: LabReport, payload: ReportInput, db: Database, pregnancy: Pregnancy) -> None:
     if payload.raw is not None and len(json.dumps(payload.raw, ensure_ascii=False)) > MAX_RAW_BYTES:
         raise HTTPException(422, "原始 JSON 过大，请只保留解析结果。")
-    for key, value in payload.model_dump(exclude={"results", "raw", "version"}).items():
+    for key, value in payload.model_dump(exclude={"results", "raw", "version", "body"}).items():
         setattr(report, key, value)
+    report.body = [item.model_dump() for item in payload.body] or None
     report.ga_days = gestational_days(pregnancy.edd_date, payload.report_date)
     if payload.raw is not None:
         report.raw = payload.raw
@@ -453,7 +492,10 @@ def preview_report(payload: PreviewRequest, db: Database) -> ReportDraft:
             warnings.append("同一天已有相同的报告，保存后会多出一条记录。")
     results = [_preview_result(item, ga_days) for item in parsed.results]
     return ReportDraft(
-        report_date=report_date, ga_days=ga_days, report_type=parsed.report_type,
+        report_date=report_date, ga_days=ga_days,
+        kind=parsed.kind, exam_item=parsed.exam_item, instrument=parsed.instrument,
+        body=[BodySection(**item) for item in parsed.body], impressions=parsed.impressions,
+        report_type=parsed.report_type,
         hospital=parsed.hospital, hospital_second=parsed.hospital_second, department=parsed.department,
         doctor=parsed.doctor, patient_name=parsed.patient_name, patient_type=parsed.patient_type,
         medical_record_no=parsed.medical_record_no, diagnosis=parsed.diagnosis,
@@ -516,15 +558,25 @@ def list_reports(
     if report_type:
         query = query.where(LabReport.report_type.in_(report_type))
     if item:
-        query = query.where(LabReport.id.in_(
-            select(LabResult.report_id).where(LabResult.item_code.in_(item))
-        ))
+        codes = [code for code in item if not code.startswith("exam:")]
+        exams = [code.removeprefix("exam:") for code in item if code.startswith("exam:")]
+        matches = []
+        if codes:
+            matches.append(LabReport.id.in_(
+                select(LabResult.report_id).where(LabResult.item_code.in_(codes))
+            ))
+        if exams:
+            matches.append(LabReport.exam_item.in_(exams))
+        if matches:
+            query = query.where(or_(*matches))
     if q and q.strip():
         keyword = f"%{q.strip()}%"
         query = query.where(or_(
             LabReport.hospital.like(keyword), LabReport.hospital_second.like(keyword),
             LabReport.doctor.like(keyword), LabReport.department.like(keyword),
             LabReport.sample_id.like(keyword), LabReport.summary.like(keyword),
+            LabReport.exam_item.like(keyword), LabReport.report_type.like(keyword),
+            cast(LabReport.impressions, Text).like(keyword), cast(LabReport.body, Text).like(keyword),
             LabReport.id.in_(select(LabResult.report_id).where(LabResult.name.like(keyword))),
         ))
 
@@ -575,6 +627,17 @@ def list_facets(
     item_categories: dict[str, str] = {}
     seen_reports: dict[str, set[int]] = defaultdict(set)
     report_ids = [row[0] for row in rows]
+    for report_id, exam_item in db.execute(
+        select(LabReport.id, LabReport.exam_item)
+        .where(LabReport.id.in_(report_ids), LabReport.exam_item.is_not(None))
+    ).all():
+        code = f"exam:{exam_item}"
+        if report_id in seen_reports[code]:
+            continue
+        seen_reports[code].add(report_id)
+        item_counts[code] += 1
+        item_labels.setdefault(code, exam_item)
+        item_categories.setdefault(code, "超声")
     if report_ids:
         for item_code, name, short_name, report_id in db.execute(
             select(LabResult.item_code, LabResult.name, LabResult.short_name, LabResult.report_id)

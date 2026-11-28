@@ -1,13 +1,15 @@
 import json
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.api.lab_reports import (
-    RangeInput, ReportInput, ResultInput, detail, find_duplicate, list_facets, list_reports, summarize,
+    BodySection, RangeInput, ReportInput, ResultInput, detail, find_duplicate, list_facets,
+    list_reports, summarize,
 )
 from app.db.connection import create_sqlite_engine
 from app.db.models import Attachment, Base, LabReport, LabResult, Pregnancy
@@ -55,6 +57,7 @@ PROGESTERONE_RANGES = {"pregnancy": {"earlyPregnancy": "8.90-468.41", "midPregna
 CBC_FIXTURE = Path(__file__).parent / "fixtures" / "lab_report_cbc.json"
 LABELLED_FIXTURE = Path(__file__).parent / "fixtures" / "lab_report_labelled_ranges.json"
 THYROID_FIXTURE = Path(__file__).parent / "fixtures" / "lab_report_thyroid.json"
+ULTRASOUND_FIXTURE = Path(__file__).parent / "fixtures" / "lab_report_ultrasound.json"
 
 
 class ParsePayloadTest(TestCase):
@@ -231,6 +234,42 @@ class CbcPayloadTest(TestCase):
         self.assertEqual(evaluate(crp.value_num, pick_range(crp.ranges, 40)), FLAG_NORMAL)
         self.assertEqual(by_code["hematocrit"].item_name, "红细胞压积")
         self.assertEqual(by_code["wbc"].value_num, 6.66)
+
+
+class UltrasoundPayloadTest(TestCase):
+    def setUp(self):
+        self.parsed = parse_payload(json.loads(ULTRASOUND_FIXTURE.read_text(encoding="utf-8")))
+
+    def test_description_and_impressions_are_kept(self):
+        parsed = self.parsed
+        self.assertEqual(parsed.kind, "ultrasound")
+        self.assertEqual(parsed.report_type, "超声检查报告")
+        self.assertEqual(parsed.report_date, date(2026, 11, 27))
+        self.assertEqual(parsed.sampling_at, datetime(2026, 11, 27, 9, 8, 11))
+        self.assertEqual(parsed.reported_at, datetime(2026, 11, 27, 9, 58, 25))
+        self.assertEqual(parsed.exam_item, "经阴道子宫附件")
+        self.assertEqual(parsed.instrument, "VOLUSON S10 EXPERT")
+        self.assertEqual(parsed.sample_id, "454484")
+        self.assertEqual(parsed.medical_record_no, "20260000201352")
+        self.assertEqual(parsed.doctor, "李会")
+        self.assertEqual(
+            [section["label"] for section in parsed.body],
+            ["检查方式", "子宫", "左卵巢", "右卵巢", "盆腔"],
+        )
+        self.assertEqual(parsed.impressions, ["宫内早孕", "左侧附件区未见明显异常", "盆腔未见积液"])
+        self.assertEqual(parsed.results, [])
+        self.assertEqual(parsed.warnings, [])
+
+    def test_ultrasound_payload_has_no_results(self):
+        with self.assertRaises(ValidationError):
+            ReportInput(report_date=date(2026, 11, 27), kind="lab", results=[])
+        payload = ReportInput(
+            report_date=date(2026, 11, 27), kind="ultrasound",
+            exam_item="经阴道子宫附件",
+            body=[BodySection(label="子宫", text="宫内早孕")],
+            impressions=["宫内早孕"],
+        )
+        self.assertEqual((payload.kind, payload.results), ("ultrasound", []))
 
 
 class ReportPayloadTest(TestCase):

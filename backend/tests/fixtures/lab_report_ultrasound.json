@@ -1,0 +1,41 @@
+{
+  "report": {
+    "hospital": {
+      "name1": "上海市第八人民医院",
+      "name2": "上海市第六人民医院徐汇分院"
+    },
+    "reportTitle": "超声检查报告",
+    "ultrasoundId": "454484"
+  },
+  "patient": {
+    "name": "屈培君",
+    "gender": "女",
+    "age": 36,
+    "outpatientNo": "20260000201352",
+    "department": "早孕门诊",
+    "bedNo": "",
+    "examItem": "经阴道子宫附件",
+    "instrument": "VOLUSON S10 EXPERT",
+    "translucency": "一般",
+    "diagnosis": "妊娠状态"
+  },
+  "ultrasoundDescription": {
+    "method": "经阴道检查",
+    "uterus": "子宫呈前位；测宫体长径71mm×前后径58mm×横径55mm。宫颈34mm。子宫外形增大，宫腔内见一个孕囊,大小18mm×15mm×10mm，内见卵黄囊及胚芽，胚芽长4mm，可见胎血管搏动。",
+    "leftOvary": "左侧卵巢形态大小正常，大小为30mm×26mm×27mm,内未见明显占位性病变，CDFI：内未见明显异常血流信号。，左侧附件区未见明显占位灶。",
+    "rightOvary": "右侧卵巢显示欠清。",
+    "pelvicCavity": "盆腔未见明显积液。"
+  },
+  "ultrasoundImpression": [
+    "宫内早孕",
+    "左侧附件区未见明显异常",
+    "盆腔未见积液"
+  ],
+  "processInfo": {
+    "registrationTime": "2026-11-27 09:08:11",
+    "recorder": "",
+    "examiner": "李会",
+    "reviewDoctor": "李会",
+    "reportTime": "2026-11-27 09:58:25"
+  }
+}

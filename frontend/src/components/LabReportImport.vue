@@ -20,7 +20,11 @@ const viewerVisible = ref(true)
 const zone = ref(null)
 const MAX_PHOTO_BYTES = 20 * 1024 * 1024
 
-const ready = computed(() => Boolean(draft.value && draft.value.results.length))
+const ready = computed(() => {
+  if (!draft.value) return false
+  if (draft.value.kind === 'ultrasound') return Boolean(draft.value.body.length || draft.value.impressions.length)
+  return Boolean(draft.value.results.length)
+})
 const showAllResults = ref(false)
 const previewResults = computed(() => {
   if (!draft.value) return []
@@ -135,6 +139,11 @@ async function parse() {
       department: data.department || '',
       sample_id: data.sample_id || '',
       summary: data.summary || '',
+      kind: data.kind || 'lab',
+      exam_item: data.exam_item || '',
+      instrument: data.instrument || '',
+      body: data.body || [],
+      impressions: data.impressions || [],
       results: data.results.map(result => ({
         ...result,
         input: result.value_text || (result.value_num != null ? String(result.value_num) : ''),
@@ -167,7 +176,12 @@ async function save() {
   try {
     const payload = {
       report_date: draft.value.report_date,
+      kind: draft.value.kind,
       report_type: nullable(draft.value.report_type),
+      exam_item: nullable(draft.value.exam_item),
+      instrument: nullable(draft.value.instrument),
+      body: draft.value.body,
+      impressions: draft.value.impressions,
       hospital: nullable(draft.value.hospital),
       hospital_second: nullable(draft.value.hospital_second),
       department: nullable(draft.value.department),
@@ -281,7 +295,12 @@ onBeforeUnmount(clearImage)
         </span>
       </div>
       <p class="settings-help">
-        共 {{ draft.results.length }} 项{{ flaggedCount ? `，其中 ${flaggedCount} 项超出参考范围` : '，全部在参考范围内' }}
+        <template v-if="draft.kind === 'ultrasound'">
+          共 {{ draft.body.length }} 段描述{{ draft.impressions.length ? `、${draft.impressions.length} 条提示` : '' }}
+        </template>
+        <template v-else>
+          共 {{ draft.results.length }} 项{{ flaggedCount ? `，其中 ${flaggedCount} 项超出参考范围` : '，全部在参考范围内' }}
+        </template>
       </p>
       <div class="field-row">
         <label class="field"><span>报告日期</span><input v-model="draft.report_date" type="date" required></label>
@@ -293,10 +312,32 @@ onBeforeUnmount(clearImage)
       </div>
       <div class="field-row">
         <label class="field"><span>科室</span><input v-model="draft.department" maxlength="100"></label>
-        <label class="field"><span>样本号</span><input v-model="draft.sample_id" maxlength="60"></label>
+        <label class="field">
+          <span>{{ draft.kind === 'ultrasound' ? '检查号' : '样本号' }}</span>
+          <input v-model="draft.sample_id" maxlength="60">
+        </label>
       </div>
+      <label v-if="draft.kind === 'ultrasound'" class="field">
+        <span>检查项目</span>
+        <input v-model="draft.exam_item" maxlength="120" placeholder="如：经阴道子宫附件">
+      </label>
 
-      <div v-if="draft.results.length" class="lab-preview-results">
+      <template v-if="draft.kind === 'ultrasound'">
+        <div v-if="draft.body.length" class="lab-sections">
+          <div v-for="section in draft.body" :key="section.label" class="lab-section">
+            <h3>{{ section.label }}</h3>
+            <p>{{ section.text }}</p>
+          </div>
+        </div>
+        <div v-if="draft.impressions.length" class="lab-impressions">
+          <h3>超声提示</h3>
+          <ul>
+            <li v-for="item in draft.impressions" :key="item">{{ item }}</li>
+          </ul>
+        </div>
+      </template>
+
+      <div v-if="draft.kind !== 'ultrasound' && draft.results.length" class="lab-preview-results">
         <div v-for="(result, index) in previewResults" :key="index" class="lab-preview-result">
           <div class="lab-result-head">
             <span class="lab-result-name">
@@ -317,7 +358,7 @@ onBeforeUnmount(clearImage)
         </div>
       </div>
 
-      <button v-if="draft.results.length > 6" class="button-text lab-preview-toggle" type="button"
+      <button v-if="draft.kind !== 'ultrasound' && draft.results.length > 6" class="button-text lab-preview-toggle" type="button"
         :aria-expanded="showAllResults" @click="showAllResults = !showAllResults">
         {{ showAllResults ? '收起结果' : `展开全部 ${draft.results.length} 项` }}
       </button>

@@ -243,6 +243,11 @@ class ParsedReport:
     reviewer: str | None
     summary: str | None
     results: list[ParsedResult]
+    kind: str = "lab"
+    exam_item: str | None = None
+    instrument: str | None = None
+    body: list[dict[str, str]] = field(default_factory=list)
+    impressions: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -523,8 +528,90 @@ def normalize_unit(unit: Any) -> str | None:
     return UNIT_ALIASES.get(text.lower(), text)
 
 
+ULTRASOUND_SECTIONS = (
+    ("method", "检查方式"),
+    ("uterus", "子宫"),
+    ("leftOvary", "左卵巢"),
+    ("rightOvary", "右卵巢"),
+    ("pelvicCavity", "盆腔"),
+)
+
+
+def _hospital_names(payload: dict[str, Any]) -> tuple[str | None, str | None]:
+    report = payload.get("report") or {}
+    raw = report.get("hospital") or payload.get("hospital")
+    if isinstance(raw, dict):
+        return (
+            _text(raw.get("name1") or raw.get("name")),
+            _text(raw.get("name2") or raw.get("branch")),
+        )
+    return _text(raw), None
+
+
+def _parse_ultrasound(payload: dict[str, Any]) -> ParsedReport:
+    """超声报告没有检验项目，正文按段落保存，结论按条保存。"""
+    report = payload.get("report") or {}
+    patient = payload.get("patient") or {}
+    process = payload.get("processInfo") or payload.get("process") or {}
+    description = payload.get("ultrasoundDescription") or payload.get("ultrasound_description") or {}
+    if not isinstance(report, dict) or not isinstance(patient, dict) or not isinstance(description, dict):
+        raise ValueError("超声报告结构无法识别，请确认 JSON 来自检查单解析工具。")
+
+    body = []
+    for key, label in ULTRASOUND_SECTIONS:
+        value = _text(description.get(key))
+        if value:
+            body.append({"label": label, "text": value})
+    known = {key for key, _ in ULTRASOUND_SECTIONS}
+    for key, raw in description.items():
+        if key in known:
+            continue
+        value = _text(raw)
+        if value:
+            body.append({"label": str(key).strip() or "描述", "text": value})
+    impressions = [
+        str(item).strip()
+        for item in (payload.get("ultrasoundImpression") or payload.get("ultrasound_impression") or [])
+        if str(item).strip()
+    ]
+    if not body and not impressions:
+        raise ValueError("这份超声报告里没有描述或结论。")
+
+    hospital, hospital_second = _hospital_names(payload)
+    registration = parse_local_datetime(process.get("registrationTime"))
+    reported = parse_local_datetime(process.get("reportTime"))
+    report_date = (registration or reported).date() if (registration or reported) else None
+    warnings = []
+    if report_date is None:
+        warnings.append("没有读到检查日期，请手动选择报告日期。")
+    examiner = _text(process.get("examiner"))
+    reviewer = _text(process.get("reviewDoctor") or process.get("reviewer"))
+
+    return ParsedReport(
+        hospital=hospital, hospital_second=hospital_second,
+        report_type=_text(report.get("reportTitle") or report.get("reportType")) or "超声检查报告",
+        report_date=report_date, sampling_at=registration, received_at=None, reported_at=reported,
+        department=_text(patient.get("department")),
+        doctor=examiner or reviewer,
+        patient_name=_text(patient.get("name")),
+        patient_type=_text(patient.get("patientType")),
+        medical_record_no=_text(patient.get("outpatientNo") or patient.get("medicalRecordNo")),
+        diagnosis=_text(patient.get("diagnosis")),
+        sample_id=_text(report.get("ultrasoundId") or report.get("sampleId")),
+        sample_type=None,
+        tester=examiner, reviewer=reviewer,
+        summary=None, results=[],
+        kind="ultrasound",
+        exam_item=_text(patient.get("examItem")),
+        instrument=_text(patient.get("instrument")),
+        body=body, impressions=impressions, warnings=warnings,
+    )
+
+
 def parse_payload(payload: dict[str, Any]) -> ParsedReport:
     """把解析工具给出的 JSON 转成报告草稿，字段缺失时留空而不是报错。"""
+    if payload.get("ultrasoundDescription") or payload.get("ultrasoundImpression"):
+        return _parse_ultrasound(payload)
     report = payload.get("report") or {}
     patient = payload.get("patient") or {}
     specimen = payload.get("specimen") or {}
@@ -532,13 +619,7 @@ def parse_payload(payload: dict[str, Any]) -> ParsedReport:
     if not isinstance(report, dict) or not isinstance(patient, dict):
         raise ValueError("报告结构无法识别，请确认 JSON 来自检查单解析工具。")
 
-    hospital_raw = report.get("hospital") or payload.get("hospital")
-    hospital = hospital_second = None
-    if isinstance(hospital_raw, dict):
-        hospital = _text(hospital_raw.get("name1") or hospital_raw.get("name"))
-        hospital_second = _text(hospital_raw.get("name2") or hospital_raw.get("branch"))
-    else:
-        hospital = _text(hospital_raw)
+    hospital, hospital_second = _hospital_names(payload)
 
     entries = payload.get("testResults") or payload.get("results") or payload.get("items") or []
     if not isinstance(entries, list):

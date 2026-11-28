@@ -86,7 +86,12 @@ class LabReport(SoftDeletedRecord, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     pregnancy_id: Mapped[int] = mapped_column(ForeignKey("pregnancy.id"))
     report_date: Mapped[date]
+    kind: Mapped[str] = mapped_column(Text, server_default="lab")
     report_type: Mapped[str | None] = mapped_column(Text)
+    exam_item: Mapped[str | None] = mapped_column(Text)
+    instrument: Mapped[str | None] = mapped_column(Text)
+    body: Mapped[list | None] = mapped_column(JSON(none_as_null=True))
+    impressions: Mapped[list | None] = mapped_column(JSON(none_as_null=True))
     hospital: Mapped[str | None] = mapped_column(Text)
     hospital_second: Mapped[str | None] = mapped_column(Text)
     department: Mapped[str | None] = mapped_column(Text)

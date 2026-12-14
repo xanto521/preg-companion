@@ -1,0 +1,56 @@
+{
+  "report": {
+    "hospital": "上海市第一人民医院南院",
+    "reportTitle": "超声检查报告单",
+    "ultrasoundId": "F20261214C0068",
+    "examinationTime": "2026.12.14 09:09"
+  },
+  "patient": {
+    "name": "屈培君",
+    "gender": "女",
+    "age": 36,
+    "department": "妇产科",
+    "outpatientNo": "0E500B88A5"
+  },
+  "examination": {
+    "item": "子宫、附件、盆腔（经阴道检查）",
+    "device": "Voluson-E6",
+    "frequency": "6MHz",
+    "clinicalDiagnosis": ""
+  },
+  "ultrasoundDescription": {
+    "uterus": {
+      "position": "前位",
+      "size": {
+        "length": "79mm",
+        "anteroposterior": "57mm",
+        "transverse": "64mm"
+      },
+      "morphology": "形态规则",
+      "gestationalSac": "子宫内见孕囊，可见卵黄囊及胚胎，并见心管搏动",
+      "gestationalSacSize": {
+        "length": "37mm",
+        "width": "20mm",
+        "height": "30mm"
+      },
+      "embryoLength": "22mm",
+      "cervix": "宫颈通道通畅",
+      "lesion": "子宫后壁宫底见低回声区，直径12mm，包膜完整"
+    },
+    "adnexa": "两侧卵巢未见异常，周边见血流分布，血流阻力指数正常",
+    "pelvicCavity": "盆腔未见明显积液",
+    "rawText": "子宫：前位大小79×57×64mm，形态规则，子宫内见孕囊，可见卵黄囊及胚胎，并见心管搏动，大小37×20×30mm，胚胎长22mm，宫颈通道通畅，子宫后壁宫底见低回声区，直径12mm，包膜完整。附件：两侧卵巢未见异常，周边见血流分布，血流阻力指数正常。盆腔：盆腔未见明显积液。"
+  },
+  "ultrasoundImpression": [
+    "早孕8周6天",
+    "子宫小肌瘤",
+    "双侧卵巢未见明显异常(O-RADS 1类)"
+  ],
+  "processInfo": {
+    "reportTime": "2026.12.14 09:09",
+    "diagnosingDoctor": "张施翌",
+    "recorder": "诸丽君"
+  },
+  "note": "本检查结果仅反映受检者当时情况，检查意见仅供临床参考。若报告打印有误，请联系本科室。",
+  "pageInfo": "第1页，共1页"
+}

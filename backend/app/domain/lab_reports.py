@@ -491,6 +491,7 @@ def parse_local_datetime(value: Any) -> datetime | None:
     text = re.sub(r"\s+", " ", text).strip()
     for pattern in (
         "%Y/%m/%d %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M", "%Y-%m-%d %H:%M",
+        "%Y.%m.%d %H:%M:%S", "%Y.%m.%d %H:%M",
         "%Y/%m/%d", "%Y-%m-%d", "%Y.%m.%d",
     ):
         try:
@@ -533,8 +534,20 @@ ULTRASOUND_SECTIONS = (
     ("uterus", "子宫"),
     ("leftOvary", "左卵巢"),
     ("rightOvary", "右卵巢"),
+    ("adnexa", "附件"),
     ("pelvicCavity", "盆腔"),
 )
+
+ULTRASOUND_FIELD_LABELS = {
+    "position": "位置", "size": "大小", "morphology": "形态",
+    "gestationalSac": "孕囊", "gestationalSacSize": "孕囊大小",
+    "embryoLength": "胚胎长", "cervix": "宫颈", "lesion": "病灶",
+    "length": "长径", "anteroposterior": "前后径", "transverse": "横径",
+    "width": "宽", "height": "高",
+}
+
+RAW_SECTION_SPLIT = re.compile(r"(?=(?:子宫|附件|盆腔|宫颈|胎儿|其他)\s*[：:])")
+RAW_SECTION_MATCH = re.compile(r"^([^：:]{1,12})[：:]\s*(.*)$", re.S)
 
 
 def _hospital_names(payload: dict[str, Any]) -> tuple[str | None, str | None]:
@@ -548,6 +561,32 @@ def _hospital_names(payload: dict[str, Any]) -> tuple[str | None, str | None]:
     return _text(raw), None
 
 
+def _flatten_ultrasound_value(value: Any) -> str:
+    if isinstance(value, dict):
+        parts = []
+        for key, item in value.items():
+            text = _flatten_ultrasound_value(item)
+            if text:
+                parts.append(f"{ULTRASOUND_FIELD_LABELS.get(key, key)}：{text}")
+        return "；".join(parts)
+    if isinstance(value, (list, tuple)):
+        return "、".join(filter(None, (_flatten_ultrasound_value(item) for item in value)))
+    return _text(value) or ""
+
+
+def _split_raw_description(text: str) -> list[dict[str, str]]:
+    sections = []
+    for part in (chunk.strip() for chunk in RAW_SECTION_SPLIT.split(text.strip())):
+        if not part:
+            continue
+        match = RAW_SECTION_MATCH.match(part)
+        if match:
+            sections.append({"label": match.group(1).strip(), "text": match.group(2).strip()})
+        else:
+            sections.append({"label": "超声描述", "text": part})
+    return sections
+
+
 def _parse_ultrasound(payload: dict[str, Any]) -> ParsedReport:
     """超声报告没有检验项目，正文按段落保存，结论按条保存。"""
     report = payload.get("report") or {}
@@ -557,18 +596,23 @@ def _parse_ultrasound(payload: dict[str, Any]) -> ParsedReport:
     if not isinstance(report, dict) or not isinstance(patient, dict) or not isinstance(description, dict):
         raise ValueError("超声报告结构无法识别，请确认 JSON 来自检查单解析工具。")
 
+    raw_text = _text(description.get("rawText") or description.get("raw_text"))
     body = []
-    for key, label in ULTRASOUND_SECTIONS:
-        value = _text(description.get(key))
-        if value:
-            body.append({"label": label, "text": value})
-    known = {key for key, _ in ULTRASOUND_SECTIONS}
-    for key, raw in description.items():
-        if key in known:
-            continue
-        value = _text(raw)
-        if value:
-            body.append({"label": str(key).strip() or "描述", "text": value})
+    if raw_text:
+        # 有原文时优先保留原文，并按「子宫：/附件：/盆腔：」拆段。
+        body = _split_raw_description(raw_text)
+    else:
+        for key, label in ULTRASOUND_SECTIONS:
+            value = _flatten_ultrasound_value(description.get(key))
+            if value:
+                body.append({"label": label, "text": value})
+        known = {key for key, _ in ULTRASOUND_SECTIONS} | {"rawText", "raw_text"}
+        for key, raw in description.items():
+            if key in known:
+                continue
+            value = _flatten_ultrasound_value(raw)
+            if value:
+                body.append({"label": str(key).strip() or "描述", "text": value})
     impressions = [
         str(item).strip()
         for item in (payload.get("ultrasoundImpression") or payload.get("ultrasound_impression") or [])
@@ -578,32 +622,44 @@ def _parse_ultrasound(payload: dict[str, Any]) -> ParsedReport:
         raise ValueError("这份超声报告里没有描述或结论。")
 
     hospital, hospital_second = _hospital_names(payload)
+    examination = payload.get("examination") or {}
+    examination_time = parse_local_datetime(
+        report.get("examinationTime") or report.get("examination_time")
+    )
     registration = parse_local_datetime(process.get("registrationTime"))
+    sampling_at = examination_time or registration
     reported = parse_local_datetime(process.get("reportTime"))
-    report_date = (registration or reported).date() if (registration or reported) else None
+    report_date = (sampling_at or reported).date() if (sampling_at or reported) else None
     warnings = []
     if report_date is None:
         warnings.append("没有读到检查日期，请手动选择报告日期。")
+
+    diagnosing = _text(process.get("diagnosingDoctor") or process.get("diagnosing_doctor"))
     examiner = _text(process.get("examiner"))
+    recorder = _text(process.get("recorder"))
     reviewer = _text(process.get("reviewDoctor") or process.get("reviewer"))
+    doctor = diagnosing or examiner or reviewer
+    device = _text(patient.get("instrument") or examination.get("device"))
+    frequency = _text(examination.get("frequency"))
+    instrument = " · ".join(part for part in (device, frequency) if part) or None
 
     return ParsedReport(
         hospital=hospital, hospital_second=hospital_second,
         report_type=_text(report.get("reportTitle") or report.get("reportType")) or "超声检查报告",
-        report_date=report_date, sampling_at=registration, received_at=None, reported_at=reported,
+        report_date=report_date, sampling_at=sampling_at, received_at=None, reported_at=reported,
         department=_text(patient.get("department")),
-        doctor=examiner or reviewer,
+        doctor=doctor,
         patient_name=_text(patient.get("name")),
         patient_type=_text(patient.get("patientType")),
         medical_record_no=_text(patient.get("outpatientNo") or patient.get("medicalRecordNo")),
         diagnosis=_text(patient.get("diagnosis")),
         sample_id=_text(report.get("ultrasoundId") or report.get("sampleId")),
         sample_type=None,
-        tester=examiner, reviewer=reviewer,
+        tester=examiner or diagnosing, reviewer=recorder or reviewer,
         summary=None, results=[],
         kind="ultrasound",
-        exam_item=_text(patient.get("examItem")),
-        instrument=_text(patient.get("instrument")),
+        exam_item=_text(patient.get("examItem") or examination.get("item")),
+        instrument=instrument,
         body=body, impressions=impressions, warnings=warnings,
     )
 

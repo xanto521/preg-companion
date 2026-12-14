@@ -360,7 +360,7 @@ watch(() => props.report.version, async () => {
               <dt>仪器</dt><dd>{{ detail.instrument }}</dd>
             </div>
             <div>
-              <dt>{{ detail.kind === 'ultrasound' ? '检查 / 审核' : '检验 / 审核' }}</dt>
+              <dt>{{ detail.kind === 'ultrasound' ? '医师 / 记录' : '检验 / 审核' }}</dt>
               <dd>{{ [detail.tester, detail.reviewer].filter(Boolean).join(' / ') || '—' }}</dd>
             </div>
             <div v-if="detail.kind === 'ultrasound'"><dt>检查号</dt><dd>{{ detail.sample_id || '—' }}</dd></div>

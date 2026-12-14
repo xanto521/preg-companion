@@ -58,6 +58,7 @@ CBC_FIXTURE = Path(__file__).parent / "fixtures" / "lab_report_cbc.json"
 LABELLED_FIXTURE = Path(__file__).parent / "fixtures" / "lab_report_labelled_ranges.json"
 THYROID_FIXTURE = Path(__file__).parent / "fixtures" / "lab_report_thyroid.json"
 ULTRASOUND_FIXTURE = Path(__file__).parent / "fixtures" / "lab_report_ultrasound.json"
+ULTRASOUND_RAWTEXT_FIXTURE = Path(__file__).parent / "fixtures" / "lab_report_ultrasound_rawtext.json"
 
 
 class ParsePayloadTest(TestCase):
@@ -270,6 +271,33 @@ class UltrasoundPayloadTest(TestCase):
             impressions=["宫内早孕"],
         )
         self.assertEqual((payload.kind, payload.results), ("ultrasound", []))
+
+
+class UltrasoundRawTextTest(TestCase):
+    def setUp(self):
+        self.parsed = parse_payload(json.loads(ULTRASOUND_RAWTEXT_FIXTURE.read_text(encoding="utf-8")))
+
+    def test_nested_description_uses_raw_text(self):
+        parsed = self.parsed
+        self.assertEqual(parsed.kind, "ultrasound")
+        self.assertEqual(parsed.report_type, "超声检查报告单")
+        self.assertEqual(parsed.report_date, date(2026, 12, 14))
+        self.assertEqual(parsed.sampling_at, datetime(2026, 12, 14, 9, 9))
+        self.assertEqual(parsed.reported_at, datetime(2026, 12, 14, 9, 9))
+        self.assertEqual(parsed.exam_item, "子宫、附件、盆腔（经阴道检查）")
+        self.assertEqual(parsed.instrument, "Voluson-E6 · 6MHz")
+        self.assertEqual(parsed.doctor, "张施翌")
+        self.assertEqual((parsed.tester, parsed.reviewer), ("张施翌", "诸丽君"))
+        self.assertEqual(parsed.sample_id, "F20261214C0068")
+        self.assertEqual(parsed.medical_record_no, "0E500B88A5")
+        self.assertEqual([section["label"] for section in parsed.body], ["子宫", "附件", "盆腔"])
+        self.assertTrue(parsed.body[0]["text"].startswith("前位大小79×57×64mm"))
+        self.assertIn("直径12mm", parsed.body[0]["text"])
+        self.assertEqual(
+            parsed.impressions,
+            ["早孕8周6天", "子宫小肌瘤", "双侧卵巢未见明显异常(O-RADS 1类)"],
+        )
+        self.assertEqual(parsed.warnings, [])
 
 
 class ReportPayloadTest(TestCase):
